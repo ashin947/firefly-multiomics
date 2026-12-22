@@ -49,7 +49,11 @@ export function getAppPathRoot(): string {
 
 /** 便携版 R 根目录（含 bin/ 与 lib/） */
 export function getRRuntimeRoot(): string {
-  return path.join(getResourcesRoot(), 'runtime', 'R')
+  const bundledRoot = path.join(getResourcesRoot(), 'runtime', 'R')
+  if (!isDev || fs.existsSync(getRscriptBinary(bundledRoot))) return bundledRoot
+
+  const installedRoot = path.join(app.getAppPath(), 'Firefly-App', 'resources', 'runtime', 'R')
+  return fs.existsSync(getRscriptBinary(installedRoot)) ? installedRoot : bundledRoot
 }
 
 /** 随包分发的 R 包库（R_LIBS_SITE） */
@@ -59,7 +63,10 @@ export function getRlibsRoot(): string {
 
 /** 内置字体目录 */
 export function getRFontsDir(): string {
-  return path.join(getResourcesRoot(), 'runtime', 'fonts')
+  const localFonts = path.join(getResourcesRoot(), 'runtime', 'fonts')
+  if (fs.existsSync(path.join(localFonts, 'NotoSansSC-Regular.otf'))) return localFonts
+  if (isDev) return path.join(app.getAppPath(), 'Firefly-App', 'resources', 'runtime', 'fonts')
+  return localFonts
 }
 
 /** 内置中文字体（R-30 中文不乱码的基石） */

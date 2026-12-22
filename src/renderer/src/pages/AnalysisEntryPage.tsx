@@ -19,11 +19,15 @@ import { Navigate, useParams } from 'react-router-dom'
 import { findAnalysis, findModule } from '@shared/modules'
 import { routes } from '@shared/routes'
 import { AnalysisConfigPage } from './AnalysisConfigPage'
+import { MetabolomicsDifferentialPage } from './MetabolomicsDifferentialPage'
+import { MetabolomicsPathwayPage } from './MetabolomicsPathwayPage'
+import { MetabolomicsQcPcaPage } from './MetabolomicsQcPcaPage'
 import { PlannedAnalysisPage } from './PlannedAnalysisPage'
 
 /**
  * 已接入真实配置页的分析。key = `${omicsId}/${analysisId}`，value = 页面组件。
- * 目前只有转录组的差异表达分析（`transcriptome/de`）；接入新分析时在这里加一行即可。
+ * 目前接了转录组差异表达（`transcriptome/de`）与代谢组 QC/PCA（`metabolomics/qc-pca`）；
+ * 接入新分析时在这里加一行即可。
  *
  * ★ key 必须是「组学 + 分析」的复合键，不能只用 analysisId：
  *   `AnalysisEntry.id` 只需要在**本模块内**唯一（目录层），而配置页组件是按
@@ -31,9 +35,17 @@ import { PlannedAnalysisPage } from './PlannedAnalysisPage'
  *   不同实现（Seurat vs 空间聚类），若用裸 `cluster` 做 key，后注册的会静默覆盖
  *   先注册的 —— 不报错，但点进去跑的是另一个分析的页面。这类「看起来正常但是
  *   错的」故障比 404 难查得多。
+ *
+ * ★ 代谢组差异分析（`metabolomics/differential`）现已接入：
+ *   内核是 `r/metabolomics/run_metab_de.R`，按客户脚本 run_metab.R 复刻
+ *   （逐代谢物 t 检验 + BH、火山图按 P 值、class 统计、KEGG ORA）。
+ *   原来那份 TS 手写统计（Welch t + PLS-DA）已删除 —— 两份实现会算出两个 p 值。
  */
 const CONFIG_PAGES: Record<string, () => JSX.Element> = {
-  'transcriptome/de': () => <AnalysisConfigPage />
+  'transcriptome/de': () => <AnalysisConfigPage />,
+  'metabolomics/qc-pca': () => <MetabolomicsQcPcaPage />,
+  'metabolomics/differential': () => <MetabolomicsDifferentialPage />,
+  'metabolomics/pathway': () => <MetabolomicsPathwayPage />
 }
 
 export function AnalysisEntryPage(): JSX.Element {

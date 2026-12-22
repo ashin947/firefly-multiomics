@@ -27,6 +27,11 @@ import { RRuntimeResolver } from '../runtime/RRuntimeResolver'
 import { RDefaultLibs } from '../runtime/RDefaultLibs'
 import { DataValidator } from '../data/DataValidator'
 import { GeneIdResolver } from '../data/GeneIdResolver'
+import { SampleQcService } from '../data/SampleQcService'
+import { SampleQcPlotService } from '../plot/SampleQcPlotService'
+import { MetabolomicsService } from '../metabolomics/MetabolomicsService'
+import { MetabolomicsDifferentialService } from '../metabolomics/MetabolomicsDifferentialService'
+import { PathwayService } from '../pathway/PathwayService'
 import { GroupImporter } from '../data/GroupImporter'
 import { MatrixImporter } from '../data/MatrixImporter'
 import { AnalysisRunner } from '../analysis/AnalysisRunner'
@@ -46,6 +51,7 @@ import { registerScrnaHandlers } from './scrnaHandlers'
 import { registerTimeSeriesHandlers } from './timeseriesHandlers'
 import { registerVizHandlers } from './vizHandlers'
 import { registerSystemHandlers } from './systemHandlers'
+import { registerMetabolomicsHandlers } from './metabolomicsHandlers'
 
 /** 服务容器（主进程内所有 handler 的依赖来源） */
 export interface AppContext {
@@ -65,6 +71,11 @@ export interface AppContext {
   groupImporter: GroupImporter
   dataValidator: DataValidator
   geneIdResolver: GeneIdResolver
+  sampleQcService: SampleQcService
+  sampleQcPlotService: SampleQcPlotService
+  metabolomicsService: MetabolomicsService
+  metabolomicsDifferentialService: MetabolomicsDifferentialService
+  pathwayService: PathwayService
   /** 分析层（T09/T10） */
   analysisRegistry: AnalysisRegistry
   analysisRunner: AnalysisRunner
@@ -143,6 +154,15 @@ export function createAppContext(): AppContext {
   const groupImporter = new GroupImporter()
   const dataValidator = new DataValidator()
   const geneIdResolver = new GeneIdResolver(runner, pathService)
+  const sampleQcService = new SampleQcService(runner, projectStore)
+  const sampleQcPlotService = new SampleQcPlotService({ runner, paths: pathService })
+  const metabolomicsService = new MetabolomicsService()
+  const metabolomicsDifferentialService = new MetabolomicsDifferentialService({
+    runner,
+    projectStore,
+    resourcesRoot: () => pathService.getResourcesRoot()
+  })
+  const pathwayService = new PathwayService({ runner, paths: pathService, projectStore, projectStoreWithMeta: projectStore })
 
   // ---- 分析层 ----
   // registry 是模块级单例：注册只做一次，重复注册会抛错（防止两份实现互相覆盖）
@@ -185,6 +205,11 @@ export function createAppContext(): AppContext {
     groupImporter,
     dataValidator,
     geneIdResolver,
+    sampleQcService,
+    sampleQcPlotService,
+    metabolomicsService,
+    metabolomicsDifferentialService,
+    pathwayService,
     analysisRegistry: registry,
     analysisRunner,
     emit: emitToAllWindows
@@ -270,5 +295,6 @@ export function registerAllHandlers(ctx: AppContext): void {
   registerScrnaHandlers(ctx)
   registerTimeSeriesHandlers(ctx)
   registerVizHandlers(ctx)
+  registerMetabolomicsHandlers(ctx)
   logger.info('ipc', `IPC handler 注册完成，共 ${Object.keys(ctx).length} 项服务就绪`)
 }

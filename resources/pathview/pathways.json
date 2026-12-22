@@ -1,0 +1,257 @@
+{
+  "generatedAt": "2026-12-03T15:46:23.616Z",
+  "pathways": [
+    {
+      "species": "hsa",
+      "pathwayId": "00010",
+      "id": "hsa00010",
+      "name": "Glycolysis / Gluconeogenesis",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00020",
+      "id": "hsa00020",
+      "name": "Citrate cycle (TCA cycle)",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00030",
+      "id": "hsa00030",
+      "name": "Pentose phosphate pathway",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00190",
+      "id": "hsa00190",
+      "name": "Oxidative phosphorylation",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00230",
+      "id": "hsa00230",
+      "name": "Purine metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00240",
+      "id": "hsa00240",
+      "name": "Pyrimidine metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00250",
+      "id": "hsa00250",
+      "name": "Alanine, aspartate and glutamate metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00260",
+      "id": "hsa00260",
+      "name": "Glycine, serine and threonine metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00270",
+      "id": "hsa00270",
+      "name": "Cysteine and methionine metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00280",
+      "id": "hsa00280",
+      "name": "Valine, leucine and isoleucine degradation",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00330",
+      "id": "hsa00330",
+      "name": "Arginine and proline metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00350",
+      "id": "hsa00350",
+      "name": "Tyrosine metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00360",
+      "id": "hsa00360",
+      "name": "Phenylalanine metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00380",
+      "id": "hsa00380",
+      "name": "Tryptophan metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00500",
+      "id": "hsa00500",
+      "name": "Starch and sucrose metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00520",
+      "id": "hsa00520",
+      "name": "Amino sugar and nucleotide sugar metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00620",
+      "id": "hsa00620",
+      "name": "Pyruvate metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00640",
+      "id": "hsa00640",
+      "name": "Propanoate metabolism",
+      "available": true
+    },
+    {
+      "species": "hsa",
+      "pathwayId": "00100",
+      "id": "hsa00100",
+      "name": "Steroid biosynthesis",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00010",
+      "id": "osa00010",
+      "name": "Glycolysis / Gluconeogenesis",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00020",
+      "id": "osa00020",
+      "name": "Citrate cycle (TCA cycle)",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00030",
+      "id": "osa00030",
+      "name": "Pentose phosphate pathway",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00190",
+      "id": "osa00190",
+      "name": "Oxidative phosphorylation",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00230",
+      "id": "osa00230",
+      "name": "Purine metabolism",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00240",
+      "id": "osa00240",
+      "name": "Pyrimidine metabolism",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00250",
+      "id": "osa00250",
+      "name": "Alanine, aspartate and glutamate metabolism",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00260",
+      "id": "osa00260",
+      "name": "Glycine, serine and threonine metabolism",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00270",
+      "id": "osa00270",
+      "name": "Cysteine and methionine metabolism",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00280",
+      "id": "osa00280",
+      "name": "Valine, leucine and isoleucine degradation",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00300",
+      "id": "osa00300",
+      "name": "Lysine biosynthesis",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00330",
+      "id": "osa00330",
+      "name": "Arginine and proline metabolism",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00350",
+      "id": "osa00350",
+      "name": "Tyrosine metabolism",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00360",
+      "id": "osa00360",
+      "name": "Phenylalanine metabolism",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00380",
+      "id": "osa00380",
+      "name": "Tryptophan metabolism",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00500",
+      "id": "osa00500",
+      "name": "Starch and sucrose metabolism",
+      "available": true
+    },
+    {
+      "species": "osa",
+      "pathwayId": "00520",
+      "id": "osa00520",
+      "name": "Amino sugar and nucleotide sugar metabolism",
+      "available": true
+    }
+  ]
+}

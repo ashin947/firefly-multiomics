@@ -21,6 +21,7 @@ import {
 import { toAppError, type AppError } from '@shared/errors'
 import type {
   DemoVariant,
+  InstantRun,
   OpenProjectResult,
   ProjectCreateRequest,
   ProjectMeta,
@@ -161,6 +162,22 @@ export class ProjectService {
     return { meta, dataset: meta.dataset }
   }
 
+  /**
+   * 追加一条即时分析记录（幂等：同 runId 覆盖旧记录，不产生两条）。
+   *
+   * 调用方应当用 `InstantRunRecorder.record()` 包一层来吞掉异常 ——
+   * 这里保持"会抛"的行为，方便单测直接断言，也避免把 try/catch 撒得到处都是。
+   */
+  appendInstantRun(entry: InstantRun): ProjectMeta {
+    const current = this.store.get()
+    if (!current) throw new ServiceError(toAppError('E_VALIDATION', { message: '当前没有打开的项目' }))
+    const existing = current.instantRuns ?? []
+    const next = existing.some((run) => run.runId === entry.runId)
+      ? existing.map((run) => (run.runId === entry.runId ? entry : run))
+      : [...existing, entry]
+    return this.save({ instantRuns: next })
+  }
+
   /** 保存（浅合并 patch）并原子落盘 */
   save(patch: Partial<ProjectMeta>): ProjectMeta {
     const root = this.store.getRoot()
@@ -291,6 +308,7 @@ export class ProjectService {
       dataType: 'counts',
       analyses: [],
       enrichRuns: [],
+      instantRuns: [],
       plots: {}
     }
   }

@@ -7,6 +7,7 @@
  * 结束后自动跳结果页，让客户能在无 R 的机器上看到完整闭环。
  */
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
+import Alert from '@mui/material/Alert'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -32,6 +33,7 @@ import { useAnalysisRun } from '../hooks/useAnalysisRun'
 import { usePreflight } from '../hooks/usePreflight'
 import { useAnalysisStore } from '../store/analysisStore'
 import { useAppStore } from '../store/appStore'
+import { useDatasetStore } from '../store/datasetStore'
 import { useProjectStore } from '../store/projectStore'
 import { useThresholdStore } from '../store/thresholdStore'
 
@@ -61,7 +63,19 @@ export function AnalysisConfigPage(): JSX.Element {
 
   // 用 useMemo 固定引用：`dataset?.groups ?? {}` 每次渲染都会产生新对象，
   // 会让下游组件（ContrastSelector）每帧重算
-  const groups = useMemo(() => dataset?.groups ?? {}, [dataset?.groups])
+  //
+  // ★ 分组有两个来源，必须都看：
+  //   ① projectStore.dataset.groups —— 项目里持久化的分组（打开项目时来自 project.json）
+  //   ② datasetStore.groups          —— 本次导入会话刚导入的分组
+  //   2026-11-30 踩过：先导错一次分组表（选了表达矩阵）失败、再导对之后，
+  //   ① 里那份还是旧的空对象，而 ② 才是刚导入的真值 —— 只看 ① 会让下拉框
+  //   变成「空的可选项」，而且一条错误提示都没有，用户只会觉得「点不动」。
+  const importedGroups = useDatasetStore((s) => s.groups)
+  const groups = useMemo(() => {
+    const fromProject = dataset?.groups ?? {}
+    if (Object.keys(fromProject).length > 0) return fromProject
+    return importedGroups?.groups ?? {}
+  }, [dataset?.groups, importedGroups])
   const groupNames = Object.keys(groups)
 
   // 首次进入：把对比组默认填成「第一个组 vs 第二个组」，避免空下拉
@@ -256,6 +270,30 @@ export function AnalysisConfigPage(): JSX.Element {
             <Typography variant="h3" sx={{ mb: 1.25 }}>
               对比组
             </Typography>
+            {/*
+              分组为空时**必须说出来**。原来是三处静默：下拉框空白、交换按钮灰、
+              语言提示还照旧写着「当前对比 Normal vs Tumor」（那是上一次的残留值）。
+              用户看到的只有「不能选」，没有任何线索。这里直接给出原因和下一步。
+            */}
+            {groupNames.length === 0 ? (
+              <Alert
+                severity="warning"
+                sx={{ mb: 1.5 }}
+                action={
+                  <Button
+                    color="inherit"
+                    size="small"
+                    onClick={() => navigate(routes.data(omicsId))}
+                    disabled={run.phase === 'running'}
+                  >
+                    去导入分组表
+                  </Button>
+                }
+              >
+                分组信息未加载，暂时无法选择对比组。请重新导入分组表（两列：样本列 + 分组列），
+                导入成功后会立刻出现在下面的下拉框里。
+              </Alert>
+            ) : null}
             <ContrastSelector
               groups={groups}
               groupColumn={dataset.groupColumn}
@@ -263,7 +301,7 @@ export function AnalysisConfigPage(): JSX.Element {
               denominator={draft.contrast.denominator}
               onChange={setContrast}
               onSwap={swapContrast}
-              disabled={run.phase === 'running'}
+              disabled={run.phase === 'running' || groupNames.length === 0}
             />
           </Card>
 

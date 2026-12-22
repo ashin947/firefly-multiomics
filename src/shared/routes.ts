@@ -71,6 +71,8 @@ export const routes = {
   venn: (omicsId: string): string => `/module/${omicsId}/venn`,
   violin: (omicsId: string): string => `/module/${omicsId}/violin`,
   survival: (omicsId: string): string => `/module/${omicsId}/survival`,
+  /** 项目级论文 Methods 汇总页 */
+  methods: '/project/methods',
   settings: '/settings'
 } as const
 

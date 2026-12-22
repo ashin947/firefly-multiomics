@@ -12,7 +12,7 @@
 
 import { routes } from './routes'
 
-export type ModuleId = 'transcriptome' | 'viz' | 'scrna' | 'spatial' | 'more'
+export type ModuleId = 'transcriptome' | 'viz' | 'scrna' | 'spatial' | 'metabolomics' | 'more'
 
 /** 模块可用性 */
 export type ModuleStatus = 'available' | 'planned'
@@ -105,6 +105,50 @@ export interface ModuleDef {
  */
 
 export const MODULES: ModuleDef[] = [
+  {
+    id: 'metabolomics',
+    name: '代谢组',
+    tagline: '非靶向代谢组数据质控与探索分析',
+    scale: '代谢物 × 样本 定量矩阵',
+    status: 'available',
+    analyses: [
+      {
+        id: 'qc-pca',
+        name: '样本质控与 PCA',
+        description: '评估 QC 重复性、特征 CV 分布与样本整体差异',
+        input: 'Excel 工作簿中的代谢物定量矩阵',
+        status: 'available',
+        icon: 'chart',
+        route: routes.analysis('metabolomics', 'qc-pca'),
+        outputs: ['样本信号与变异系数表', 'QC Spearman 相关性与特征 CV 分布', '样本 PCA 得分图及方差解释率']
+      },
+      {
+        id: 'differential',
+        name: '差异代谢物分析',
+        description: '成对比较代谢物丰度并计算 FC、t 检验和 PLS-DA VIP',
+        input: 'Excel 工作簿中的代谢物定量矩阵与样本分组',
+        /*
+         * 2026-11 接上了：内核改成 `r/metabolomics/run_metab_de.R`（按客户脚本复刻），
+         * 页面 `MetabolomicsDifferentialPage.tsx` 已注册路由。
+         * 原来那份 TS 手写统计（PLS-DA + 置换）已删除，避免两套 p 值。
+         */
+        status: 'available',
+        icon: 'chart',
+        route: routes.analysis('metabolomics', 'differential'),
+        outputs: ['差异代谢物表（p 值、BH q 值、FC、VIP）', 'VIP 重要性图与火山图', 'PLS-DA 交叉验证和置换诊断']
+      },
+      {
+        id: 'pathway',
+        name: '通路图（Pathview）',
+        description: '把基因表达与代谢物丰度映射到 KEGG 通路图上，核心通路随包内置、可离线使用',
+        input: '物种 + 通路号 + （可选）基因/代谢物两列数值',
+        status: 'available',
+        icon: 'chart',
+        route: routes.analysis('metabolomics', 'pathway'),
+        outputs: ['KEGG 通路图（PNG）', 'ID 映射表（成功/失败逐条）', '底图来源与映射率提示']
+      }
+    ]
+  },
   {
     id: 'transcriptome',
     name: '转录组',
@@ -277,9 +321,14 @@ export const MODULES: ModuleDef[] = [
   {
     id: 'scrna',
     name: '单细胞',
-    tagline: '单细胞转录组分析',
+    tagline: '单细胞转录组：质控 · 聚类 · 注释 · 下游（CytoTRACE / AUCell）',
     scale: '细胞 × 基因 稀疏矩阵',
-    status: 'planned',
+    /*
+     * 2026-11 转 available：1–7 步都已接入。第 7 步里 CytoTRACE 与 AUCell 可用，
+     * **Monocle 拟时序没有**（依赖装不上），这一点在流水线第 7 步卡片上单独标注，
+     * 不能因为"模块可用"就让人以为七步全齐。
+     */
+    status: 'available',
     analyses: [
       {
         id: 'pipeline',
@@ -294,16 +343,17 @@ export const MODULES: ModuleDef[] = [
          * 拆成四张卡会让人以为可以点「聚类」直接开始，点进去只会得到「请先导入数据」。
          * 一张卡 + 页面内的步骤栏，才和「线性流程」这个事实对齐。
          *
-         * status 仍是 planned：内核目前只做了第 1 步，徽标必须说实话 ——
-         * 标成 available 就等于承诺了一条还跑不通的链路。
+         * 2026-11 转 available：1–7 步都已跑通。但**第 7 步是部分可用**
+         * （CytoTRACE / AUCell 有，Monocle 拟时序没有），这一点在流水线页第 7 步
+         * 单独标「部分可用」徽标并写明，不靠这张卡的徽标含糊过去。
          */
-        status: 'planned',
+        status: 'available',
         icon: 'cluster',
         route: routes.scrnaPipeline('scrna'),
         outputs: [
           'Seurat 对象（obj_step1.rds，可随时下载）',
           '每样本细胞数统计表与柱状图',
-          '后续：质控 / 聚类 / 注释 / 拟时序 等逐步接入'
+          '下游：CytoTRACE 分化潜能、AUCell 基因集活性（Monocle 拟时序暂不可用）'
         ]
       }
     ]
@@ -395,15 +445,6 @@ export const MODULES: ModuleDef[] = [
         status: 'planned',
         icon: 'more',
         outputs: ['差异蛋白表', '火山图', '通路富集结果']
-      },
-      {
-        id: 'metabolomics',
-        name: '代谢组',
-        description: '代谢物定量矩阵的差异分析与通路映射',
-        input: '代谢物定量矩阵 + 分组',
-        status: 'planned',
-        icon: 'more',
-        outputs: ['差异代谢物表', '火山图 / 热图', '代谢通路映射']
       },
       {
         id: 'methylation',

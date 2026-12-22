@@ -15,6 +15,7 @@ import { IPC } from '@shared/ipc'
 import type { TsRunRequest } from '@shared/types/timeseries'
 import { TimeSeriesService } from '../timeseries/TimeSeriesService'
 import { defineHandler, type AppContext } from './registerHandlers'
+import { summarizeValue, withInstantRun } from '../project/InstantRunRecorder'
 
 const inspectSchema = z.object({
   path: z.string().min(1),
@@ -96,14 +97,28 @@ export function registerTimeSeriesHandlers(ctx: AppContext): void {
     serviceOf(ctx).inspectMatrix(req)
   )
 
-  defineHandler(ctx, IPC.timeseries.run, runSchema, (req) =>
-    serviceOf(ctx).run(req as TsRunRequest)
+  defineHandler(ctx, IPC.timeseries.run, runSchema, async (req) =>
+    (
+      await withInstantRun(
+        ctx.projectService,
+        { moduleId: 'transcriptome', analysisId: 'timeseries-sam', params: { ...req } },
+        () => serviceOf(ctx).run(req as TsRunRequest),
+        summarizeValue
+      )
+    ).value
   )
 
   defineHandler(ctx, IPC.timeseries.curves, curvesSchema, (req) => serviceOf(ctx).curves(req))
 
-  defineHandler(ctx, IPC.timeseries.runMoanin, moaninSchema, (req) =>
-    serviceOf(ctx).runMoanin(req)
+  defineHandler(ctx, IPC.timeseries.runMoanin, moaninSchema, async (req) =>
+    (
+      await withInstantRun(
+        ctx.projectService,
+        { moduleId: 'transcriptome', analysisId: 'timeseries-moanin', params: { ...req } },
+        () => serviceOf(ctx).runMoanin(req),
+        summarizeValue
+      )
+    ).value
   )
 
   defineHandler(ctx, IPC.timeseries.moaninCurves, moaninCurvesSchema, (req) =>

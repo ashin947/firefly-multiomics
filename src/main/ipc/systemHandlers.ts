@@ -5,6 +5,8 @@
  * 唯一有实质内容的是 diagnostics —— 它要把「我找过哪些路径、每个包什么状态」
  * 拼成一份用户能看懂、能复制给技术支持的文本。
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import { app, dialog, shell } from 'electron'
 import { z } from 'zod'
 import { LIB_PATH_ROLE_LABELS } from '@shared/constants'
@@ -17,7 +19,7 @@ import type {
   RRuntimeInfo,
   RuntimeCandidate
 } from '@shared/types/runtime'
-import type { AppSettings, ValidateRPathResult } from '@shared/types/runtime'
+import type { AppSettings, RPackageCheckResult, ValidateRPathResult } from '@shared/types/runtime'
 import type { PlotThemeSpec } from '@shared/types/plot'
 import { logger } from '../logger'
 import { loadPlotTheme } from '../plot/PlotTheme'
@@ -192,6 +194,11 @@ export function buildDiagnosticsReport(
 }
 
 export function registerSystemHandlers(ctx: AppContext): void {
+  const checkPackagesSchema = z.object({
+    // 一次最多 20 个：够覆盖「某个功能需要的全部包」，也防止手滑传一百个把 R 拖住
+    packages: z.array(z.string().min(1).max(64)).min(1).max(20)
+  })
+
   defineHandler(ctx, IPC.system.appInfo, null, async (): Promise<AppInfo> => ({
     version: app.getVersion(),
     electron: process.versions.electron ?? '',
@@ -267,6 +274,24 @@ export function registerSystemHandlers(ctx: AppContext): void {
     return result.filePath
   })
 
+  /**
+   * 读文本文件（通路图「上传两列表格」用）。
+   *
+   * 只做「读 + 解码」，不做解析：解析规则属于调用方（两列 id/value 的容错在页面上做），
+   * 主进程多做一步就多一处与界面不一致的可能。
+   * 编码：先按 utf8 读，出现替换字符再按 gb18030 重读一次（客户的 Excel 导出常是 GBK）。
+   */
+  defineHandler(ctx, IPC.system.readTextFile, z.object({ path: z.string().min(1) }), (req) => {
+    const buffer = fs.readFileSync(req.path)
+    const utf8 = buffer.toString('utf8')
+    if (!utf8.includes('\uFFFD')) return utf8
+    try {
+      return new TextDecoder('gb18030').decode(buffer)
+    } catch {
+      return utf8
+    }
+  })
+
   defineHandler(ctx, IPC.system.revealPath, revealPathSchema, async (req) => {
     // showItemInFolder 对不存在的路径是静默无操作，这里显式报错更利于排查
     shell.showItemInFolder(req.path)
@@ -281,6 +306,72 @@ export function registerSystemHandlers(ctx: AppContext): void {
     await shell.openExternal(req.url)
     logger.info('system', `在系统浏览器中打开：${req.url}`)
     return true
+  })
+
+  /**
+   * R 包可加载性自检（第 7 步 AUCell / CytoTRACE 的入口判定用）。
+   *
+   * 与 `runtime.probe` 的区别：
+   *   · probe 是**全局**自检 + 7 天磁盘缓存，回答「这台机器能不能跑分析」；
+   *   · 这个是**按功能**的即时判定，回答「这个按钮能不能点」，不缓存
+   *     （用户可能在设置里换了 R，或刚装完包）。
+   *
+   * 逻辑在 `r/probe/check_packages.R`：实测 `requireNamespace` +
+   * 递归解析 DESCRIPTION 找缺失依赖。**不在 JS 里再实现一遍依赖解析** ——
+   * 那份逻辑还要供 `npm run check:r-libs` 用。
+   */
+  defineHandler(ctx, IPC.runtime.checkPackages, checkPackagesSchema, async (req): Promise<RPackageCheckResult> => {
+    const packages = [...new Set((req.packages ?? []).map((p) => p.trim()).filter(Boolean))]
+    if (packages.length === 0) return { libPaths: [], checked: [], okAll: true }
+
+    const runDir = path.join(ctx.paths.getTempDir(), `pkgcheck-${Date.now().toString(36)}`)
+    fs.mkdirSync(runDir, { recursive: true })
+    try {
+      const result = await ctx.runner.run({
+        runId: path.basename(runDir),
+        scriptRelPath: 'probe/check_packages.R',
+        runDir,
+        config: {
+          runId: path.basename(runDir),
+          runDir,
+          projectRoot: runDir,
+          params: { packages, libsDir: ctx.paths.getRlibsRoot(), skipFonts: true }
+        },
+        timeoutMs: 5 * 60 * 1000
+      })
+      const summary = (result.summary ?? {}) as {
+        libPaths?: string[]
+        checked?: {
+          package: string
+          ok: boolean
+          version?: string | null
+          missingDeps?: string[]
+          rootMissing?: string[]
+          error?: string | null
+        }[]
+        okAll?: boolean
+      }
+      const checked = (summary.checked ?? []).map((item) => ({
+        package: String(item.package),
+        ok: item.ok === true,
+        version: item.version ? String(item.version) : null,
+        missingDeps: (item.missingDeps ?? []).map(String),
+        rootMissing: (item.rootMissing ?? []).map(String),
+        error: item.error ? String(item.error) : null
+      }))
+      return {
+        libPaths: (summary.libPaths ?? []).map(String),
+        checked,
+        // ★ 只要有一项加载不了就给 false（R 脚本内部也用 4 退出，这里以实际结果为准）
+        okAll: checked.length > 0 && checked.every((item) => item.ok)
+      }
+    } finally {
+      try {
+        fs.rmSync(runDir, { recursive: true, force: true })
+      } catch {
+        /* 清不掉临时目录不影响结果 */
+      }
+    }
   })
 
   defineHandler(ctx, IPC.runtime.probe, probeSchema, async (req): Promise<RRuntimeInfo> => {

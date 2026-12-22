@@ -40,6 +40,7 @@ import TableContainer from '@mui/material/TableContainer'
 import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
 import TextField from '@mui/material/TextField'
+import MenuItem from '@mui/material/MenuItem'
 import Typography from '@mui/material/Typography'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
@@ -62,7 +63,8 @@ import type {
   ScrnaQcResult,
   ScrnaQcThresholds,
   ScrnaScanResult,
-  ScrnaSingleRResult
+  ScrnaSingleRResult,
+  ScrnaCytoTraceResult
 } from '@shared/types/scrna'
 import { SCRNA_OVERLAP_WARN } from '@shared/types/scrna'
 import { useIpcEvent } from '../hooks/useIpcEvent'
@@ -71,6 +73,8 @@ import { call } from '../utils/ipc'
 import { ErrorAlert, toUiError, type UiError } from '../components/common/ErrorAlert'
 import { FigureImage } from '../components/common/FigureImage'
 import { useScrnaExport } from '../hooks/useScrnaExport'
+import { StepAUCell } from '../components/scrna/StepAUCell'
+import { useRPackageStatus } from '../hooks/useRPackageStatus'
 
 /** 九步流水线。`ready` 是「内核是否已接」，与「用户能不能点」是同一件事 */
 const STEPS = [
@@ -80,7 +84,8 @@ const STEPS = [
   { id: 4, name: '聚类 · UMAP · tSNE', ready: false, hint: 'FindClusters + 降维可视化' },
   { id: 5, name: 'Marker 基因', ready: false, hint: '各簇差异基因与簇特异标记' },
   { id: 6, name: '细胞注释', ready: true, hint: '人工填表 / 导入注释表 / SingleR（人鼠）' },
-  { id: 7, name: '下游分析', ready: false, hint: '亚群差异 / 拟时序 / 细胞通讯' },
+  // ★ 第 7 步是「部分可用」：CytoTRACE 与 AUCell 已接入，Monocle 拟时序没有（依赖装不上）
+  { id: 7, name: '下游分析', ready: true, partial: true, hint: 'CytoTRACE / AUCell（Monocle 暂不可用）' },
   { id: 8, name: '细胞类型富集', ready: false, hint: 'GO / KEGG（复用富集模块）' },
   { id: 9, name: 'Pseudobulk', ready: false, hint: '按样本聚合后做批量差异' }
 ] as const
@@ -351,7 +356,7 @@ export function ScRnaPipelinePage(): JSX.Element {
         <Typography variant="body1" color="text.secondary">
           {/* 这句话必须跟着已接入的步骤走：写死「第 1 步」会在做完第 2 步后立刻过期，
               用户看到自己正用着的功能被标成「未接入」，会怀疑是不是点错了 */}
-          九步流水线 · 当前已接入第 6 步（导入 → 质控 → 标准化 → 聚类 → Marker → 细胞注释）
+          九步流水线 · 当前已接入第 7 步（导入 → 质控 → 标准化 → 聚类 → Marker → 注释 → 下游分析：CytoTRACE / AUCell；Monocle 待接入）
         </Typography>
       </Box>
 
@@ -383,6 +388,7 @@ export function ScRnaPipelinePage(): JSX.Element {
                 step.id === 4 ||
                 step.id === 5 ||
                 step.id === 6
+                || step.id === 7
               // 作废过、且当前没就绪 → 标「需重跑」，避免用户以为「点了没反应」
               // 只标 2-4 步：5-9 步本来就是「待接入」，标成「需重跑」会让人以为它们跑过
               // 只标 2-4 步：5-9 步本来就是「待接入」，标成「需重跑」会让人以为它们跑过
@@ -437,6 +443,16 @@ export function ScRnaPipelinePage(): JSX.Element {
                         size="small"
                         color="warning"
                         label="需重跑"
+                        sx={{ height: 16, fontSize: 9.5, '& .MuiChip-label': { px: 0.6 } }}
+                      />
+                    ) : step.id === 7 ? (
+                      // ★ 第 7 步是「部分可用」：CytoTRACE / AUCell 已接，Monocle 没有。
+                      //   只标「可用」会让人以为拟时序也能跑 —— 这是本模块最容易误导人的地方。
+                      <Chip
+                        size="small"
+                        color="info"
+                        variant="outlined"
+                        label="部分可用"
                         sx={{ height: 16, fontSize: 9.5, '& .MuiChip-label': { px: 0.6 } }}
                       />
                     ) : (
@@ -909,6 +925,14 @@ export function ScRnaPipelinePage(): JSX.Element {
               celltypes={celltypeDraft}
               onCelltypesChange={setCelltypeDraft}
             />
+          </Box>
+
+          <Box sx={{ display: activeStep === 7 ? 'block' : 'none' }}>
+            <StepCytoTrace key={activeScrnaId ?? 'none'} scrnaId={activeScrnaId ?? ''}
+              progress={progress} logs={logs} beginRun={beginRun} endRun={endRun} onError={setError}
+              onImported={handleObjectImported} />
+            <Divider sx={{ my: 2 }} />
+            <StepAUCell progress={progress} beginRun={beginRun} endRun={endRun} onError={setError} />
           </Box>
         </Box>
       </Box>
@@ -3643,3 +3667,102 @@ function StepAnnotate({
     </Stack>
   )
 }
+interface StepCytoTraceProps {
+  scrnaId: string
+  progress: { pct: number; msg: string } | null
+  logs: string[]
+  beginRun: () => void
+  endRun: () => void
+  onError: (error: UiError | null) => void
+  onImported: (result: ScrnaImportObjectResult) => void
+}
+
+function StepCytoTrace({ scrnaId, progress, logs, beginRun, endRun, onError, onImported }: StepCytoTraceProps): JSX.Element {
+  const exportPlot = useScrnaExport(scrnaId)
+  const [result, setResult] = useState<ScrnaCytoTraceResult | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [importBusy, setImportBusy] = useState(false)
+  const [enableFast, setEnableFast] = useState(true)
+  const [subsampleSize, setSubsampleSize] = useState(1000)
+  const [clusterSamplePercent, setClusterSamplePercent] = useState(10)
+  const [downloading, setDownloading] = useState(false)
+  const locked = busy || importBusy
+
+  /*
+   * ★ CytoTRACE 的可用性走共享 hook（与 AUCell 同一套判定，别写两份）。
+   *
+   * 这个包**没有**随移植包带过来（CRAN / Bioconductor 都没有 Windows 二进制，
+   * 需要源码编译），一跑就会在 `deg_ensure_pkgs` 处失败。与其让用户点一下等十几分钟
+   * 再看到「package 'CytoTRACE' is not available」，不如先禁用并说清原因。
+   *
+   * `runtime === null`（探针还没回来）时 hook 返回「检测中」而不是「未安装」——
+   * 同 §43 的状态栏口径：不知道就说不知道。
+   */
+  const cyto = useRPackageStatus(['CytoTRACE'], 'CytoTRACE')
+  const cytoReady = cyto.ready
+  const cytoBlockedReason = cyto.reason
+
+  const run = useCallback(async () => {
+    if (!scrnaId || !cytoReady) return
+    setBusy(true)
+    beginRun()
+    onError(null)
+    try {
+      setResult(await call(window.deg.scrna.cytoTrace({ scrnaId, enableFast, subsampleSize, clusterSamplePercent })))
+    } catch (err) {
+      onError(toUiError(err))
+    } finally {
+      endRun()
+      setBusy(false)
+    }
+  }, [scrnaId, cytoReady, enableFast, subsampleSize, clusterSamplePercent, beginRun, endRun, onError])
+
+  const downloadScores = useCallback(async () => {
+    setDownloading(true)
+    onError(null)
+    try {
+      const outPath = await call(window.deg.system.saveFile({ defaultName: 'cytotrace_scores.csv', filters: [{ name: 'CSV', extensions: ['csv'] }] }))
+      if (outPath) {
+        await call(window.deg.scrna.exportCytoTraceScores({ scrnaId, outPath }))
+        await call(window.deg.system.revealPath({ path: outPath }))
+      }
+    } catch (err) {
+      onError(toUiError(err))
+    } finally {
+      setDownloading(false)
+    }
+  }, [scrnaId, onError])
+
+  return <Stack spacing={2}>
+    <ImportObjectPanel step={6} onImported={onImported} onError={onError} onImportingChange={setImportBusy} />
+    <Card variant="outlined" sx={{ p: 2 }}>
+      <Typography variant="h3" sx={{ mb: 1 }}>7. 下游分析</Typography>
+      <Alert severity="info" sx={{ mb: 1.25, fontSize: 11 }}>
+        Monocle 拟时序在本版本**暂不可用**（依赖与内置 R 不兼容）。本步骤提供 CytoTRACE 分化潜能与 AUCell 基因集活性两项。
+      </Alert>
+      <Typography variant="h4" sx={{ mb: 0.5 }}>CytoTRACE 分化潜能评分</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ fontSize: 11.5, mb: 1.5 }}>CytoTRACE 0.3.1 根据 RNA 原始 counts 估计细胞分化潜能；分数越高通常表示分化潜能越高。不会修改输入 Seurat 对象。</Typography>
+      {!cytoReady && <Alert severity="warning" sx={{ fontSize: 11, mb: 1.25 }}>{cytoBlockedReason}</Alert>}
+      {!scrnaId ? <Alert severity="info" sx={{ fontSize: 11 }}>请先导入第 5 步或第 6 步 Seurat 对象。</Alert> : <>
+        <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 1.25, flexWrap: 'wrap' }}>
+          <FormControlLabel control={<Switch size="small" checked={enableFast} onChange={(e) => setEnableFast(e.target.checked)} disabled={locked || !cytoReady} />} label={<Typography sx={{ fontSize: 11 }}>快速模式（&gt;3,000 个细胞）</Typography>} />
+          <TextField select size="small" label="每次子采样细胞数" value={subsampleSize} onChange={(e) => setSubsampleSize(Number(e.target.value))} disabled={locked || !cytoReady} sx={{ width: 190 }}>
+            {[1000, 2000, 3000, 5000].map((n) => <MenuItem key={n} value={n}>{n.toLocaleString()}</MenuItem>)}</TextField>
+          <TextField select size="small" label="每个 cluster 抽样比例" value={clusterSamplePercent} onChange={(e) => setClusterSamplePercent(Number(e.target.value))} disabled={locked || !cytoReady} sx={{ width: 180 }}>
+            {[1, 5, 10, 20, 30, 50, 75, 100].map((n) => <MenuItem key={n} value={n}>{n}%</MenuItem>)}</TextField>
+          <Button variant="contained" size="small" startIcon={<PlayArrowIcon />} disabled={locked || !cytoReady} title={cytoReady ? undefined : cytoBlockedReason} onClick={() => void run()}>{busy ? '正在计算…' : '运行 CytoTRACE'}</Button>
+          {busy && <CircularProgress size={16} />}
+          {result && <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={downloading} onClick={() => void downloadScores()}>导出细胞评分 CSV</Button>}
+        </Stack>
+        {busy && <Box sx={{ mb: 1 }}><LinearProgress variant="determinate" value={progress?.pct ?? 0} /><Typography sx={{ fontSize: 10.5, mt: 0.5 }}>{progress?.msg || '处理中'}（{Math.round(progress?.pct ?? 0)}%）</Typography>{logs.length > 0 && <Typography component="pre" sx={{ fontSize: 9.5 }}>{logs.join('\n')}</Typography>}</Box>}
+        {result && <>
+          <Typography color="text.secondary" sx={{ fontSize: 11, mb: 1 }}>按 cluster 分层抽样：设定 {clusterSamplePercent}%，实际抽取 {result.nCells.toLocaleString()} / {result.totalCells.toLocaleString()} 个细胞（{result.clusterSamplePercent}%）；以下分数仅对应抽样细胞。</Typography>
+          <Stack direction="row" spacing={2.5} sx={{ mb: 1.5, flexWrap: 'wrap' }}>{[{ label: '细胞', value: result.nCells.toLocaleString() }, { label: '基因', value: result.nGenes.toLocaleString() }, { label: 'cluster', value: String(result.nClusters) }, { label: '分数中位数', value: result.scoreSummary.median.toFixed(3) }, { label: '平均分数', value: result.scoreSummary.mean.toFixed(3) }].map((x) => <Box key={x.label}><Typography color="text.secondary" sx={{ fontSize: 10 }}>{x.label}</Typography><Typography sx={{ fontSize: 16, fontWeight: 600 }}>{x.value}</Typography></Box>)}</Stack>
+          {result.perCelltype.length > 0 && <Alert severity="info" sx={{ mb: 1, fontSize: 11 }}>细胞类型汇总：{result.perCelltype.map((x) => `${x.celltype} n=${x.cells}, median=${x.median.toFixed(3)}`).join(' · ')}</Alert>}
+          {result.plots.map((plot) => plot.dataUrl ? <FigureImage key={plot.id} src={plot.dataUrl} alt={plot.caption} file={plot.file} onExport={exportPlot(plot.file)} /> : null)}
+          <Divider sx={{ my: 1 }} /><Typography sx={{ fontSize: 10.5, color: 'text.secondary' }}>保存结果：<code>cytotrace_scores.csv</code>；单数据集 CytoTRACE 已启用。跨批次 iCytoTRACE 不在本步骤范围内。</Typography>
+        </>}</>}
+    </Card>
+  </Stack>
+}
+

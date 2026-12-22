@@ -90,6 +90,17 @@ const STEPS = [
     expect: '退出码 0'
   },
 
+  {
+    id: 'r-libs',
+    layer: 0,
+    // ★ 严格模式（npm run check:r-libs）在有缺失时退出 1；这里带 --allow 是因为
+    //   annotate 目前装不上（Bioconductor 不可达）。装好后**必须**把这行改回严格版，
+    //   否则这个检查就形同虚设。
+    ...node('scripts/check-r-libs.mjs', ['--allow', 'annotate']),
+    name: '随包 R 包库依赖完整性（实测加载 + 递归依赖解析）',
+    expect: '包库里每个包都能真实加载；缺依赖时点名（如 AUCell → annotate）'
+  },
+
   // ---------------- L1 单测 ----------------
   {
     id: 'unit',
@@ -183,6 +194,17 @@ const STEPS = [
     expect: '25/25；split 下 palette 不变；celltype 色派生自簇色'
   },
   {
+    id: 'scrna-aucell',
+    layer: 2,
+    needsR: true,
+    // AUCell 依赖闭包不全时 SKIP（见 skipReasonOf）：缺 annotate / mixtools
+    // 把真正缺的那两个也列进来：错误信息才会说清「缺 annotate / mixtools」而不是笼统的 AUCell
+    needsRPackages: ['AUCell', 'GSEABase', 'annotate', 'mixtools'],
+    name: '单细胞第 7 步：AUCell 基因集活性（含分组柱状图与分数 CSV）',
+    ...node('scripts/smoke-scrna-aucell.mjs'),
+    expect: '脚本自报 4 条 PASS；40 个细胞分数 + UMAP 图 + 分组柱状图'
+  },
+  {
     id: 'scrna-import-object',
     layer: 2,
     needsR: true,
@@ -214,6 +236,49 @@ const STEPS = [
     name: '状态栏 R 文案（探针未回来时不许说「未检测到」）',
     ...node('scripts/walkthrough-statusbar.mjs'),
     expect: '5/5；采样序列里从未出现「未检测到」「环境待完善」'
+  },
+  {
+    id: 'pathway',
+    layer: 3,
+    needsRPackages: ['pathview'],
+    name: '通路图 Pathview（正常出图 + 映射率 0 必须报错）',
+    ...node('scripts/walkthrough-pathway.mjs'),
+    expect: '4/4；基因 5/5、代谢物 4/4、图片来源可见；未映射时不出白图'
+  },
+  {
+    id: 'pathway-import',
+    layer: 3,
+    name: '通路图「从差异结果导入」（DE 基因 + 代谢组代谢物，不再手抄）',
+    ...node('scripts/walkthrough-pathway-import.mjs'),
+    expect: '3/3；基因导入 125 行、代谢物导入 432 行，绘制后映射率 > 0'
+  },
+  {
+    id: 'instant-runs',
+    layer: 3,
+    name: '即时分析记录 → 论文方法（含「切方法不运行、文本不许变」的溯源断言）',
+    ...node('scripts/walkthrough-instant-runs.mjs'),
+    expect: '6/6；instantRuns 落盘、两条同分析只出一条「已选」、切 DESeq2 后仍是 limma'
+  },
+  {
+    id: 'metab-de',
+    layer: 3,
+    name: '代谢组差异分析（R 内核：t 检验/BH、火山按 P 值、class 统计、KEGG 跳过）',
+    ...node('scripts/walkthrough-metab-de.mjs'),
+    expect: '21/21；差异表 1,106 行、参与检验 8 样本（排除 3 个 QC）、上下调 221/211'
+  },
+  {
+    id: 'metab-qc',
+    layer: 3,
+    name: '代谢组 QC/PCA（Sheet3 1106×15、CV 14.8%、Sheet1 必须被拒）',
+    ...node('scripts/walkthrough-metabolomics-qc.mjs'),
+    expect: '代谢组部分全过：默认选 Sheet3、1106×15、选 Sheet1 报「不是定量矩阵」'
+  },
+  {
+    id: 'scrna-step7',
+    layer: 3,
+    name: '单细胞第 7 步可用性（AUCell 缺 annotate / CytoTRACE 未装 → 禁用+说明）',
+    ...node('scripts/walkthrough-scrna-step7.mjs'),
+    expect: '5/5；卡片写明「依赖不完整（缺 annotate）」/「未安装 CytoTRACE」'
   },
   {
     id: 'export',
@@ -306,8 +371,39 @@ if (hasFlag('list') || picked.length === 0) {
 const results = []
 const t0 = Date.now()
 
+/**
+ * R 包可用性探测（结果缓存，一次 regress 只问一次）。
+ *
+ * 为什么要做：`scrna-aucell` 这类步骤的失败原因可能是「环境没装包」而不是「代码回归」。
+ * 那种情况下应当 SKIP 并说明缺什么 —— 让整条 regress 变红，人就会开始怀疑自己刚改的代码。
+ */
+const pkgCache = new Map()
+function hasRPackages(names) {
+  const key = names.join(',')
+  if (!pkgCache.has(key)) {
+    const env = {
+      ...process.env,
+      R_LIBS_USER: path.join(ROOT, 'resources', 'runtime', 'R-libs'),
+      R_LIBS: '',
+      R_LIBS_SITE: ''
+    }
+    const code = `need <- c(${names.map((n) => JSON.stringify(n)).join(',')}); ok <- vapply(need, function(p) requireNamespace(p, quietly = TRUE), logical(1)); if (!all(ok)) { cat('MISSING:', paste(need[!ok], collapse = ','), '\\n'); quit(status = 4L) }`
+    const r = spawnSync(RSCRIPT, ['--vanilla', '-e', code], { encoding: 'utf8', env, timeout: 120000 })
+    pkgCache.set(key, { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() })
+  }
+  return pkgCache.get(key)
+}
+
 function skipReasonOf(step) {
   if (step.needsR && !RSCRIPT) return '找不到 Rscript（设 DEG_RSCRIPT 或装 R 4.2+）'
+  if (step.needsRPackages) {
+    const probe = hasRPackages(step.needsRPackages)
+    if (!probe.ok) {
+      const missLine = probe.out.split('\n').find((l) => l.includes('MISSING:')) ?? ''
+      const miss = missLine.replace('MISSING:', '').trim() || step.needsRPackages.join(',')
+      return `R 包不可加载：${miss}（不是代码问题；装齐后这一条会自动开始验）`
+    }
+  }
   if (step.needsData) {
     const need = ['fpkm109.txt', 'fpkm109dt.txt', 'fpkm109dtck.txt']
     const lack = need.filter((f) => !fs.existsSync(path.join(DATA_DIR, f)))

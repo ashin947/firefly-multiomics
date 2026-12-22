@@ -8,7 +8,7 @@
  *   webSecurity: true        —— 不做同源放宽
  */
 import path from 'node:path'
-import { BrowserWindow, shell } from 'electron'
+import { BrowserWindow, app, shell } from 'electron'
 import { APP_NAME } from '@shared/constants'
 import { logger } from './logger'
 
@@ -28,6 +28,15 @@ export function createMainWindow(): BrowserWindow {
     // 不一致的后果是启动/缩放窗口时先闪一下灰蓝再变绿，很难看。
     backgroundColor: '#E9F4EE',
     title: APP_NAME,
+    /*
+     * 只在开发期设窗口图标：`electron .` 直接跑时窗口取 Electron 默认图标，
+     * 不设这里，开发时看到的永远是那个原子球，改了图标也以为没生效。
+     *
+     * 打包后**不设**：exe 的图标来自 electron-builder 的 `win.icon`
+     * （build/icon.ico），而 build/ 不进 asar —— 这里再给一个不存在的路径
+     * 只会让 Electron 静默回退，留下一条无意义的坏路径。
+     */
+    ...(app.isPackaged ? {} : { icon: path.join(__dirname, '../../build/icon.ico') }),
     autoHideMenuBar: false,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),

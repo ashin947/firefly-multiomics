@@ -38,10 +38,18 @@ import type {
   DETableInspectResult
 } from './analysis'
 import type { EnrichResultRow } from './enrich'
+import type { ScrnaAUCellRequest, ScrnaAUCellResult } from './scrna-aucell'
+import type { SampleQcRequest, SampleQcResult } from './sampleQc'
+import type { MetabolomicsQcPcaRequest, MetabolomicsQcPcaResult, MetabolomicsWorkbookInfo } from './metabolomics'
+import type { PathwayCandidates, PathwayRequest, PathwayResult, PathwaySummaryEntry } from './pathway'
+import type { MetabolomicsDifferentialRequest, MetabolomicsDifferentialResult } from './metabolomics'
 import type {
   ScrnaAnnotatePreviewRequest,
   ScrnaAnnotatePreviewResult,
   ScrnaAnnotateRequest,
+  ScrnaCytoTraceRequest,
+  ScrnaCytoTraceResult,
+  ScrnaCytoTraceExportResult,
   ScrnaAnnotateResult,
   ScrnaCustomPlotsRequest,
   ScrnaCustomPlotsResult,
@@ -121,7 +129,9 @@ import type {
   AppSettings,
   DiagnosticsReport,
   RRuntimeInfo,
-  ValidateRPathResult
+  ValidateRPathResult,
+  RPackageCheckRequest,
+  RPackageCheckResult
 } from './runtime'
 
 /* ------------------------------------------------------------------ *
@@ -347,6 +357,20 @@ export interface EnrichPlotResult {
   terms: number
   durationMs: number
 }
+export interface SampleQcPlotRequest {
+  kind: 'pca' | 'correlation'
+  samples: { sample: string; group: string }[]
+  pca: { sample: string; group: string; pc1: number; pc2: number }[]
+  correlations: number[][]
+  varianceExplained: [number, number]
+  widthIn: number
+  heightIn: number
+  dpi: number
+  preview: boolean
+  format?: 'png' | 'pdf'
+  outPath?: string
+}
+export type SampleQcPlotResult = { dataUrl: string; bytes: number } | { outPath: string; bytes: number }
 
 export interface EnrichLoadRequest {
   enrichId: string
@@ -531,6 +555,8 @@ export interface ExportLogRequest {
 export interface ExportLogResult {
   outPath: string
 }
+export interface ExportMethodTextRequest { outPath: string; text: string }
+export interface ExportMethodTextResult { outPath: string; bytes: number }
 
 /* ------------------------------------------------------------------ *
  * invoke 契约映射（主进程 handler 用）
@@ -540,10 +566,12 @@ export interface IpcInvokeMap {
   [IPC.runtime.probe]: { req: RuntimeProbeRequest | undefined; res: RRuntimeInfo }
   [IPC.runtime.diagnostics]: { req: undefined; res: DiagnosticsReport }
   [IPC.runtime.validatePath]: { req: { path: string }; res: ValidateRPathResult }
+  [IPC.runtime.checkPackages]: { req: RPackageCheckRequest; res: RPackageCheckResult }
   [IPC.system.pickFile]: { req: PickFileRequest; res: string[] }
   [IPC.system.pickDir]: { req: undefined; res: string | null }
   [IPC.system.saveFile]: { req: SaveFileRequest; res: string | null }
   [IPC.system.revealPath]: { req: { path: string }; res: void }
+  [IPC.system.readTextFile]: { req: { path: string }; res: string }
   /** 白名单内的 https 链接，交给系统浏览器打开（celldex / SingleR 的下载页） */
   [IPC.system.openExternal]: { req: { url: string }; res: boolean }
   [IPC.system.appInfo]: { req: undefined; res: AppInfo }
@@ -561,6 +589,13 @@ export interface IpcInvokeMap {
   [IPC.data.validate]: { req: ValidateDataRequest | undefined; res: ValidateDataResult }
   [IPC.data.setGeneIdColumn]: { req: { column: string }; res: ImportMatrixResult }
   [IPC.data.aggregateDuplicates]: { req: { strategy: DuplicateStrategy }; res: ImportMatrixResult }
+  [IPC.metabolomics.listPathways]: { req: undefined; res: PathwaySummaryEntry[] }
+  [IPC.metabolomics.runPathway]: { req: PathwayRequest; res: PathwayResult }
+  [IPC.metabolomics.pathwayGeneCandidates]: { req: undefined; res: PathwayCandidates }
+  [IPC.metabolomics.pathwayMetaboliteCandidates]: { req: undefined; res: PathwayCandidates }
+  [IPC.metabolomics.matrixSamples]: { req: { filePath: string; sheet: string }; res: { samples: string[] } }
+  [IPC.data.sampleQc]: { req: SampleQcRequest; res: SampleQcResult & { qcId: string } }
+  [IPC.data.exportSampleQc]: { req: { qcId: string; outPath: string }; res: { outPath: string; bytes: number } }
   [IPC.data.resolveGeneIds]: { req: ResolveGeneIdsRequest; res: ResolveGeneIdsResult }
   [IPC.data.inspectDETable]: { req: DETableInspectRequest; res: DETableInspectResult }
   [IPC.data.importDETable]: { req: DETableImportRequest; res: DETableImportResult }
@@ -606,6 +641,11 @@ export interface IpcInvokeMap {
   [IPC.scrna.singleRPreview]: { req: ScrnaSingleRRequest; res: ScrnaSingleRResult }
   [IPC.scrna.customPlots]: { req: ScrnaCustomPlotsRequest; res: ScrnaCustomPlotsResult }
   [IPC.scrna.geneQuery]: { req: ScrnaGeneQueryRequest; res: ScrnaGeneQueryResult }
+  [IPC.scrna.cytoTrace]: { req: ScrnaCytoTraceRequest; res: ScrnaCytoTraceResult }
+  [IPC.scrna.aucell]: { req: ScrnaAUCellRequest; res: ScrnaAUCellResult }
+  [IPC.scrna.aucellInspect]: { req: { objectPath: string; gmtPath: string }; res: Record<string, unknown> }
+  [IPC.scrna.exportAUCellScores]: { req: { scoresCsvPath: string; outPath: string }; res: { outPath: string; bytes: number } }
+  [IPC.scrna.exportCytoTraceScores]: { req: { scrnaId: string; outPath: string }; res: ScrnaCytoTraceExportResult }
   [IPC.scrna.exportPlot]: {
     req: { scrnaId: string; file: string; format: 'png' | 'pdf'; outPath: string }
     res: { outPath: string; bytes: number }
@@ -644,15 +684,21 @@ export interface IpcInvokeMap {
   }
   [IPC.viz.render]: { req: VizRenderRequest; res: VizRenderResult }
   [IPC.viz.inspectSource]: { req: VizInspectRequest; res: VizInspectResult }
+  [IPC.metabolomics.inspectWorkbook]: { req: { filePath: string }; res: MetabolomicsWorkbookInfo }
+  [IPC.metabolomics.runQcPca]: { req: MetabolomicsQcPcaRequest; res: MetabolomicsQcPcaResult }
+  [IPC.metabolomics.runDifferential]: { req: MetabolomicsDifferentialRequest; res: MetabolomicsDifferentialResult }
   [IPC.plot.compute]: { req: PlotComputeRequest; res: PlotPayload }
   [IPC.plot.export]: { req: PlotExportRequest; res: PlotExportResult }
   [IPC.plot.preview]: { req: PlotPreviewRequest; res: PlotPreviewResult }
   [IPC.plot.previewHeatmap]: { req: HeatmapPreviewRequest; res: HeatmapPlotResult }
   [IPC.plot.exportHeatmap]: { req: HeatmapExportRequest; res: HeatmapPlotResult }
+  [IPC.plot.sampleQc]: { req: SampleQcPlotRequest; res: SampleQcPlotResult }
   [IPC.plot.exportAll]: { req: PlotExportAllRequest; res: PlotExportAllResult }
   [IPC.plot.saveImage]: { req: SaveImageRequest; res: SaveImageResult }
   [IPC.export.table]: { req: ExportTableRequest; res: ExportTableResult }
   [IPC.export.log]: { req: ExportLogRequest; res: ExportLogResult }
+  [IPC.export.methodDocx]: { req: { outPath: string; text: string }; res: { outPath: string; bytes: number } }
+  [IPC.export.methodText]: { req: ExportMethodTextRequest; res: ExportMethodTextResult }
 }
 
 /** 所有 invoke 通道名的字面量联合 */
@@ -678,12 +724,16 @@ export interface DegBridge {
     probe(req?: RuntimeProbeRequest): Promise<IpcResult<RRuntimeInfo>>
     diagnostics(): Promise<IpcResult<DiagnosticsReport>>
     validatePath(req: { path: string }): Promise<IpcResult<ValidateRPathResult>>
+    /** 指定包的加载性 + 缺失依赖（第 7 步功能入口判定用，不缓存） */
+    checkPackages(req: RPackageCheckRequest): Promise<IpcResult<RPackageCheckResult>>
   }
   system: {
     pickFile(req: PickFileRequest): Promise<IpcResult<string[]>>
     pickDir(): Promise<IpcResult<string | null>>
     saveFile(req: SaveFileRequest): Promise<IpcResult<string | null>>
     revealPath(req: { path: string }): Promise<IpcResult<void>>
+    /** 读文本文件（通路图上传用） */
+    readTextFile(req: { path: string }): Promise<IpcResult<string>>
     openExternal(req: { url: string }): Promise<IpcResult<boolean>>
     appInfo(): Promise<IpcResult<AppInfo>>
     plotTheme(): Promise<IpcResult<PlotThemeSpec>>
@@ -704,6 +754,8 @@ export interface DegBridge {
     validate(req?: ValidateDataRequest): Promise<IpcResult<ValidateDataResult>>
     setGeneIdColumn(req: { column: string }): Promise<IpcResult<ImportMatrixResult>>
     aggregateDuplicates(req: { strategy: DuplicateStrategy }): Promise<IpcResult<ImportMatrixResult>>
+    sampleQc(req?: SampleQcRequest): Promise<IpcResult<SampleQcResult & { qcId: string }>>
+    exportSampleQc(req: { qcId: string; outPath: string }): Promise<IpcResult<{ outPath: string; bytes: number }>>
     resolveGeneIds(req: ResolveGeneIdsRequest): Promise<IpcResult<ResolveGeneIdsResult>>
     /** 外部差异表：探列（只读文件，不写任何东西） */
     inspectDETable(req: DETableInspectRequest): Promise<IpcResult<DETableInspectResult>>
@@ -760,6 +812,11 @@ export interface DegBridge {
     singleRPreview(req: ScrnaSingleRRequest): Promise<IpcResult<ScrnaSingleRResult>>
     customPlots(req: ScrnaCustomPlotsRequest): Promise<IpcResult<ScrnaCustomPlotsResult>>
     geneQuery(req: ScrnaGeneQueryRequest): Promise<IpcResult<ScrnaGeneQueryResult>>
+    cytoTrace(req: ScrnaCytoTraceRequest): Promise<IpcResult<ScrnaCytoTraceResult>>
+    aucell(req: ScrnaAUCellRequest): Promise<IpcResult<ScrnaAUCellResult>>
+    aucellInspect(req: { objectPath: string; gmtPath: string }): Promise<IpcResult<Record<string, unknown>>>
+    exportAUCellScores(req: { scoresCsvPath: string; outPath: string }): Promise<IpcResult<{ outPath: string; bytes: number }>>
+    exportCytoTraceScores(req: { scrnaId: string; outPath: string }): Promise<IpcResult<ScrnaCytoTraceExportResult>>
     exportPlot(req: {
       scrnaId: string
       file: string
@@ -797,18 +854,34 @@ export interface DegBridge {
     render(req: VizRenderRequest): Promise<IpcResult<VizRenderResult>>
     inspectSource(req: VizInspectRequest): Promise<IpcResult<VizInspectResult>>
   }
+  metabolomics: {
+    inspectWorkbook(req: { filePath: string }): Promise<IpcResult<MetabolomicsWorkbookInfo>>
+    /** 只读表头：某工作表的样本列名 */
+    matrixSamples(req: { filePath: string; sheet: string }): Promise<IpcResult<{ samples: string[] }>>
+    /** 内置通路清单（下拉用） */
+    listPathways(): Promise<IpcResult<PathwaySummaryEntry[]>>
+    /** 绘制通路图 */
+    runPathway(req: PathwayRequest): Promise<IpcResult<PathwayResult>>
+    pathwayGeneCandidates(): Promise<IpcResult<PathwayCandidates>>
+    pathwayMetaboliteCandidates(): Promise<IpcResult<PathwayCandidates>>
+    runQcPca(req: MetabolomicsQcPcaRequest): Promise<IpcResult<MetabolomicsQcPcaResult>>
+    runDifferential(req: MetabolomicsDifferentialRequest): Promise<IpcResult<MetabolomicsDifferentialResult>>
+  }
   plot: {
     compute(req: PlotComputeRequest): Promise<IpcResult<PlotPayload>>
     export(req: PlotExportRequest): Promise<IpcResult<PlotExportResult>>
     preview(req: PlotPreviewRequest): Promise<IpcResult<PlotPreviewResult>>
     previewHeatmap(req: HeatmapPreviewRequest): Promise<IpcResult<HeatmapPlotResult>>
     exportHeatmap(req: HeatmapExportRequest): Promise<IpcResult<HeatmapPlotResult>>
+    sampleQc(req: SampleQcPlotRequest): Promise<IpcResult<SampleQcPlotResult>>
     exportAll(req: PlotExportAllRequest): Promise<IpcResult<PlotExportAllResult>>
     saveImage(req: SaveImageRequest): Promise<IpcResult<SaveImageResult>>
   }
   export: {
     table(req: ExportTableRequest): Promise<IpcResult<ExportTableResult>>
     log(req: ExportLogRequest): Promise<IpcResult<ExportLogResult>>
+    methodText(req: ExportMethodTextRequest): Promise<IpcResult<ExportMethodTextResult>>
+    methodDocx(req: { outPath: string; text: string }): Promise<IpcResult<{ outPath: string; bytes: number }>>
   }
   events: {
     onAnalysisProgress(cb: (payload: AnalysisProgressEvent) => void): Unsubscribe

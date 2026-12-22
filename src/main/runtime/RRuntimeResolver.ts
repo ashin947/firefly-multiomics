@@ -106,6 +106,13 @@ export class RRuntimeResolver {
   private inflight: Promise<RRuntimeInfo> | null = null
   private revalidating = false
   private manifestCache: PackageManifest | null = null
+  /**
+   * 最近一次 `candidates()` 里被丢掉的「用户指定但不存在」的路径。
+   *
+   * 丢弃是为了不让旧机器的死路径赢；记录下来是为了**别把这件事静默掉**
+   * （`buildInfo` / `buildNotFoundInfo` 会把它写进 warnings，诊断页可见）。
+   */
+  private missingCustomPaths: string[] = []
   private readonly runtimeProbe: RRuntimeProbe
   private readonly log: LoggerLike
 
@@ -142,6 +149,9 @@ export class RRuntimeResolver {
     const bin = process.platform === 'win32' ? 'Rscript.exe' : 'Rscript'
     const build = (root: string): string => path.join(root, 'bin', bin)
 
+    // 每次重算（用户可能在设置页改过路径），先清掉上一次的记录
+    this.missingCustomPaths = []
+
     const list: RuntimeCandidate[] = []
     const push = (candidate: RuntimeCandidate): void => {
       // 开发期第 1、2 级可能指向同一个路径，去重避免诊断页出现重复行
@@ -149,12 +159,32 @@ export class RRuntimeResolver {
       list.push(candidate)
     }
 
-    // ⓪ 用户指定（最高优先级）
+    /*
+     * ⓪ 用户指定（最高优先级）—— 但**只把真实存在的路径放进候选链**。
+     *
+     * 背景（2026-11 移植 firefly 那台机器的成果时确认）：他们那边残留了旧机器的
+     * 自定义路径（`F:/`、`E:`），而候选链是「取第一个 exists 的」——
+     * 一旦那条路径在新机器上恰好存在（比如一个装了一半的旧 R），
+     * 解析器就会用它，然后自检失败，整个软件显示「R 不可用」，
+     * 而随包内置的 R 明明好好的。他们的修法是把用户指定降到最后一级，
+     * 代价是**打包版里「自定义 R 路径」永久失效**（打包版永远有内置 R）。
+     *
+     * 两头都满足的做法：
+     *   · 用户指定的高优先级保留（设置页填了就该生效，这是客户真实需求：R 装在 D:\ 不在 PATH）；
+     *   · 但 `exists === false` 的**根本不进候选链** —— 旧机器的死路径不会赢；
+     *   · `exists === true` 却跑不起来的情况，由 `doProbe()` 回退到下一级并记录警告
+     *     （见那里的注释：文件在 ≠ 能 spawn）。
+     */
     for (const custom of this.customCandidatePaths(bin)) {
+      if (!this.exists(custom)) {
+        // 不丢弃信息：诊断页仍然要看得到「你填过一条路径，但它不存在」
+        this.missingCustomPaths.push(custom)
+        continue
+      }
       push({
         path: custom,
         source: 'custom',
-        exists: this.exists(custom),
+        exists: true,
         label: `⓪ 用户指定（${custom}）`
       })
     }
@@ -403,47 +433,68 @@ export class RRuntimeResolver {
 
   private async doProbe(): Promise<RRuntimeInfo> {
     const candidates = this.candidates()
-    const hit = candidates.find((c) => c.exists)
+    /*
+     * 逐个试，**第一个能真正跑起来的**才算命中。
+     *
+     * 只判 `exists` 不够：旧机器留下的 `E:\R-4.3.2` 只要目录还在（哪怕 DLL 缺、
+     * 或指向一个半装的 R），`existsSync` 就是 true，然后自检失败 →
+     * 整个软件报「R 不可用」，而随包内置那份是好的。这次移植正好遇到这种情况。
+     *
+     * 所以：命中前先 probe，失败就记下来、试下一级；全部失败时把**第一个**
+     * 失败原因作为结果返回（避免「什么都没探到」把真实报错吞掉）。
+     */
+    const runnable = candidates.filter((c) => c.exists && c.path)
+    const failures: { candidate: RuntimeCandidate; message: string }[] = []
 
-    // 三级都找不到：返回结构化失败信息（**不抛异常**，主进程必须活着）
-    if (!hit || !hit.path) {
-      const info = this.buildNotFoundInfo(candidates)
-      this.log.warn('runtime', '未检测到任何 R 运行时')
-      return info
+    for (const candidate of runnable) {
+      try {
+        const result = await this.probe(candidate.path)
+        const probedAt = new Date(this.now()).toISOString()
+        const info = this.buildInfo(result, candidate.path, probedAt)
+
+        const cache: RuntimeProbeCache = {
+          rscriptPath: candidate.path,
+          rscriptMtimeMs: this.stat(candidate.path)?.mtimeMs ?? -1,
+          rscriptSize: this.stat(candidate.path)?.size ?? -1,
+          manifestHash: this.currentManifestHash(),
+          result,
+          probedAt
+        }
+        this.memoryCache = cache
+        try {
+          this.writeText(this.paths.getProbeCachePath(), JSON.stringify(cache, null, 2))
+        } catch (err) {
+          // 缓存写不进去只影响下次启动速度，不影响功能
+          this.log.warn('runtime', `写入探测缓存失败: ${String(err)}`)
+        }
+        this.log.info(
+          'runtime',
+          `R 探测完成 path=${candidate.path} version=${info.version} ok=${info.ok} 缺失包=${info.missingPackages.length}`
+        )
+        // 前面有候选失败过：一定要在 warnings 里说清「最终用的是哪一个、放弃了哪个」，
+        // 否则用户看着设置页填的路径，却在用另一份 R，会完全摸不着头脑。
+        if (failures.length > 0) {
+          info.warnings.unshift(
+            ...failures.map(
+              (f) => `${f.candidate.label} 无法运行（${f.message}），已改用 ${candidate.path}`
+            )
+          )
+        }
+        return info
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        failures.push({ candidate, message })
+        this.log.warn('runtime', `候选 R 自检失败，尝试下一级 path=${candidate.path}: ${message}`)
+      }
     }
 
-    try {
-      const result = await this.probe(hit.path)
-      const probedAt = new Date(this.now()).toISOString()
-      const info = this.buildInfo(result, hit.path, probedAt)
-
-      const cache: RuntimeProbeCache = {
-        rscriptPath: hit.path,
-        rscriptMtimeMs: this.stat(hit.path)?.mtimeMs ?? -1,
-        rscriptSize: this.stat(hit.path)?.size ?? -1,
-        manifestHash: this.currentManifestHash(),
-        result,
-        probedAt
-      }
-      this.memoryCache = cache
-      try {
-        this.writeText(this.paths.getProbeCachePath(), JSON.stringify(cache, null, 2))
-      } catch (err) {
-        // 缓存写不进去只影响下次启动速度，不影响功能
-        this.log.warn('runtime', `写入探测缓存失败: ${String(err)}`)
-      }
-      this.log.info(
-        'runtime',
-        `R 探测完成 path=${hit.path} version=${info.version} ok=${info.ok} 缺失包=${info.missingPackages.length}`
-      )
-      return info
-    } catch (err) {
-      // 找到 Rscript 但自检跑不起来（损坏/被杀软拦截/缺 DLL）：仍返回可读信息
-      const message = err instanceof Error ? err.message : String(err)
+    // 一个都跑不起来：优先报「找到了但跑不起来」的那条（比「未检测到」信息量大）
+    if (failures.length > 0) {
+      const first = failures[0]
       const info: RRuntimeInfo = {
         ok: false,
-        source: hit.source,
-        rscriptPath: hit.path,
+        source: first.candidate.source,
+        rscriptPath: first.candidate.path,
         rHome: null,
         version: '',
         arch: '',
@@ -455,11 +506,20 @@ export class RRuntimeResolver {
         fontAvailable: false,
         probedAt: new Date(this.now()).toISOString(),
         methods: [],
-        warnings: [`R 环境自检失败：${message}`]
+        warnings: [
+          `R 环境自检失败：${first.message}`,
+          ...failures.slice(1).map((f) => `${f.candidate.label} 也无法运行（${f.message}）`),
+          ...this.missingCustomPaths.map((p) => `设置页里的自定义 R 路径不存在，已跳过：${p}`)
+        ]
       }
-      this.log.error('runtime', 'R 能力自检失败', err)
+      this.log.error('runtime', '所有候选 R 均无法运行', undefined)
       return info
     }
+
+    // 一个都不存在：返回结构化失败信息（**不抛异常**，主进程必须活着）
+    const info = this.buildNotFoundInfo(candidates)
+    this.log.warn('runtime', '未检测到任何 R 运行时')
+    return info
   }
 
   /** 后台静默重探（stale-while-revalidate） */
@@ -552,6 +612,13 @@ export class RRuntimeResolver {
     const methods = this.buildMethods(missing, packages)
 
     const warnings: string[] = []
+    // 用户填过自定义路径但那条路径不存在：**必须说出来**。
+    // 静默忽略会让人以为「我明明填了路径，为什么还在用内置的」。
+    if (this.missingCustomPaths.length > 0) {
+      warnings.push(
+        `设置页里的自定义 R 路径不存在，已跳过：${this.missingCustomPaths.join('、')}（旧机器留下的路径请清空）`
+      )
+    }
     if (!versionOk) {
       warnings.push(`R 版本 ${result.rVersion || '未知'} 低于要求的 ${MIN_R_VERSION}，可能无法正常运行分析。`)
     }

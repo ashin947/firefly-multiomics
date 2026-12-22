@@ -157,6 +157,8 @@ export function registerDataHandlers(ctx: AppContext): void {
     ensureMatrix(app)
     return app.matrixImporter.aggregateDuplicates(req.strategy)
   })
+  defineHandler(ctx, IPC.data.sampleQc, z.object({}).strict(), (_req, app) => app.sampleQcService.run())
+  defineHandler(ctx, IPC.data.exportSampleQc, z.object({ qcId: z.string().min(1), outPath: z.string().min(1) }), (req, app) => app.sampleQcService.export(req.qcId, req.outPath))
 
   defineHandler(ctx, IPC.data.resolveGeneIds, resolveGeneIdsSchema, async (req, app) => {
     const root = requireProjectRoot(app)

@@ -40,6 +40,41 @@ npm run regress          # L0+L1+L2+L3，默认（约 9 分钟）
 | --- | --- | --- | --- |
 | `typecheck` | node + web 两套 TS 类型 | `npm run typecheck` | 退出码 0 |
 | `lint` | ESLint，含 `no-restricted-syntax` 的架构约束（如 `process.resourcesPath` 只许出现在 `src/main/paths.ts`） | `npm run lint` | 退出码 0 |
+| `r-libs` | **随包 R 包库的依赖完整性**（实测加载 + 递归解析 DESCRIPTION） | `npm run check:r-libs` | 包库里每个包都能真实加载；缺依赖时点名根因 |
+
+## 发版前必过：R 包库依赖完整性
+
+```bash
+npm run check:r-libs        # 严格：有任何「必须可用」的包加载失败 → 退出码 1
+```
+
+**为什么单列一条**：2026-11 从另一台机器移植成果时，AUCell / GSEABase / R.utils / R.oo /
+R.methodsR3 五个包拷进了 `resources/runtime/R-libs`，看起来齐了。实际上 GSEABase 的
+**Depends** 里有 `annotate`（只在 Bioconductor 有）没带过来 —— 递归解析后知道
+**127 个依赖只缺这 1 个**。这种「127 缺 1」靠人看 DESCRIPTION 是发现不了的，
+而当时**没有任何构建或测试会检查它**，一直到用户点「运行 AUCell」才炸。
+
+判定方式：`r/probe/check_packages.R` 里用 `requireNamespace(pkg, quietly = TRUE)`
+**实测加载**，不看目录存不存在（目录在、DLL 与 R 版本不匹配时照样失败）。
+
+当前输出（`--allow annotate` 时；严格模式会把这两条算失败）：
+
+```
+❌ AUCell    根因（未安装）：annotate
+❌ GSEABase  根因（未安装）：annotate
+⚠️  CytoTRACE / org.At.tair.db / org.Dr.eg.db / org.Rn.eg.db / org.Sc.sgd.db（未部署，界面显示暂不可用）
+✅ 硬性检查通过：包库 5 个包 + 清单必需包全部能真实加载
+```
+
+两级判定（避免"没打算装的包"把构建长期弄红）：
+
+| 级别 | 范围 | 失败后果 |
+| --- | --- | --- |
+| ❌ 硬失败 | 包库里的包、清单 `required: true` 的包 | 退出码 1，发版阻断 |
+| ⚠️ 仅警告 | 清单 `required: false`（未部署的物种库）、功能包（CytoTRACE） | 只打印；对应功能在界面上显示「暂不可用」 |
+
+`npm run regress` 里这一条带 `--allow annotate`（annotate 目前装不上：Bioconductor 不可达）。
+**annotate 装好后必须去掉 `--allow`**，否则这个检查就形同虚设 —— 见 `scripts/regress.mjs` 里那行注释。
 
 ## L1 单测（~25 秒）
 
@@ -76,8 +111,35 @@ npm run regress          # L0+L1+L2+L3，默认（约 9 分钟）
 | --- | --- | --- |
 | `statusbar` | 底栏 R 状态文案 | 5/5；探针未回来时只许说「正在检测 R…」，**采样序列里不许出现「未检测到」「环境待完善」** |
 | `export` | 单细胞图导出按钮（第 5 步两图 + 第 6 步三图） | 16/16；导出文件与 runDir 里同名 pdf **字节一致**；删掉 pdf 后点导出要报「没有 PDF 版本」且不留空文件 |
+| `metab-de` | 代谢组差异分析（客户 `螃蟹代谢.xlsx` Sheet3 + Sheet1 注释表，EsQM vs EsBM） | 25/25；差异表 **1,106** 行、参与检验 **8** 样本（排除 3 个 QC）、上调 221 / 下调 211、火山图按 **P 值**、log2FC 默认 **ratio**（客户口径，界面上标明口径与实际范围）、class 柱状 + 两个饼；**无注释表时**只出表 + 火山 + PCA 且 class/KEGG 页签给「已跳过」 |
+| `metab-qc` | 代谢组 QC/PCA（同一份工作簿） | 默认选中 **Sheet3**（不是注释表 Sheet1）、1,106 × 15、QC 3 个、CV 14.8%；**选 Sheet1 必须报「不是定量矩阵」且不出结果卡** |
+| `scrna-step7` | 单细胞第 7 步可用性（AUCell / CytoTRACE） | 5/5；AUCell 卡片写「依赖不完整（缺 annotate）」、CytoTRACE 写「未安装」；两者按钮禁用 |
 
 > `export` 的字节比对是关键：只断言"导出成功"抓不到"导出了别张图"。
+
+### 代谢组 log2FC 的两种口径（`logfcMethod`）
+
+客户脚本对「已经 log2 过」的均值再取比值，数学上不严谨，但**历史结论是按它做的**，
+所以默认值必须保持原样：
+
+| 值 | 公式 | 实测（`螃蟹代谢.xlsx`，EsQM vs EsBM） |
+| --- | --- | --- |
+| `ratio`（默认） | `log2(两组原始均值之比)` | 范围 **-19.0 ~ +22.3**，上调 221 / 下调 211 |
+| `difference` | `mean_log_B - mean_log_A` | 与 ratio 几乎一致（中位差 0.0034，72 个特征差 > 0.5） |
+
+> 还有第三种写法「对 log 值取均值再算比值」（`log2(mean_log_B / mean_log_A)`）：
+> 实测范围只有 **±3**、显著 **28** 个 —— log 值都在 16~18 之间，比值必然接近 1。
+> 它在数学上也不成立，**没有**做成选项（留着只会让人选错）。
+>
+> 客户脚本里 `rt = t(rt11)` 那行是关键：FC 段**重新取了未取 log 的矩阵**，
+> 所以是 A 口径。这段原文已贴在 `r/metabolomics/run_metab_de.R` 的注释里，
+> 下次谁再质疑 ±20 直接看注释。
+
+**逐行口径可见**：差异表有 `log2FC_method` 列。ratio 下分母组原始均值为 0 的行
+（本数据 **47** 个）标记为 `difference_fallback`，界面显示「回退 difference」并在表下说明
+「这些行的 log2FC 与其余行不是同一公式算的」——不然用户会疑惑为什么某一行数不一样。
+
+两种口径都写进差异表（`log2FC` / `log2FC_alt`），火山图按所选那列画，标题里标明用的哪种。
 
 ## L4 客户数据基线（~1 分钟，需要 `D:/ai/data`）
 

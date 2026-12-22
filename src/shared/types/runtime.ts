@@ -209,3 +209,42 @@ export interface ValidateRPathResult {
   /** 失败原因（中文，直接展示在设置页） */
   reason?: string
 }
+
+/* ------------------------------------------------------------------ *
+ * R 包可加载性自检（第 7 步 AUCell / CytoTRACE 的入口禁用判定）
+ * ------------------------------------------------------------------ */
+
+export interface RPackageCheckRequest {
+  /** 要检查的包名（一次最多 20 个，够用且防手滑） */
+  packages: string[]
+}
+
+export interface RPackageCheckItem {
+  package: string
+  ok: boolean
+  version: string | null
+  /**
+   * 加载失败时**递归解析 DESCRIPTION** 得到的缺失依赖（已去重）。
+   *
+   * 为什么要它：`library(AUCell)` 只会说 "there is no package called 'annotate'"，
+   * 不告诉用户这是 GSEABase 的 Depends。功能卡片上要写清"缺什么"，
+   * 否则用户只能看到一个笼统的"依赖不完整"。
+   */
+  missingDeps: string[]
+  /**
+   * `missingDeps` 里「**根本没装**」的那些（根因）。
+   *
+   * 界面文案只报根因：`missingDeps` 里还有「装了但因为它而加载不了」的症状包，
+   * 报出来会变成「缺 AUCell、GSEABase、annotate」——用户会去重装 AUCell，然后一无所获。
+   */
+  rootMissing: string[]
+  /** 原始报错（给诊断/复制用） */
+  error: string | null
+}
+
+export interface RPackageCheckResult {
+  /** 实际生效的库路径（确认随包 R-libs 排在第一位） */
+  libPaths: string[]
+  checked: RPackageCheckItem[]
+  okAll: boolean
+}

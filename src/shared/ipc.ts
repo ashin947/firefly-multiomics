@@ -13,13 +13,21 @@ export const IPC = {
     probe: 'deg:runtime:probe',
     diagnostics: 'deg:runtime:diagnostics',
     /** 校验用户手工输入的 R 路径（不落盘，只探测） */
-    validatePath: 'deg:runtime:validatePath'
+    validatePath: 'deg:runtime:validatePath',
+    /**
+     * 指定包的**可加载性 + 缺失依赖**自检。
+     * 与 probe（全局自检、带 7 天缓存）分开：这个按需调用、不缓存，
+     * 因为它是「某个功能能不能点」的即时判定。
+     */
+    checkPackages: 'deg:runtime:checkPackages'
   },
   system: {
     pickFile: 'deg:system:pickFile',
     pickDir: 'deg:system:pickDir',
     saveFile: 'deg:system:saveFile',
     revealPath: 'deg:system:revealPath',
+    /** 读一个文本文件（通路图上传两列表格用；只读 utf8/GBK 自动） */
+    readTextFile: 'deg:system:readTextFile',
     appInfo: 'deg:system:appInfo',
     /**
      * 图表主题（resources/plotTheme.json）。
@@ -55,6 +63,8 @@ export const IPC = {
     validate: 'deg:data:validate',
     setGeneIdColumn: 'deg:data:setGeneIdColumn',
     aggregateDuplicates: 'deg:data:aggregateDuplicates',
+    sampleQc: 'deg:data:sampleQc',
+    exportSampleQc: 'deg:data:exportSampleQc',
     resolveGeneIds: 'deg:data:resolveGeneIds',
     /**
      * 外部差异结果表（旁路数据源）：探列 → 按映射解析。
@@ -171,6 +181,13 @@ export const IPC = {
     customPlots: 'deg:scrna:customPlots',
     /** 第 6 步：基因查询（FeaturePlot / 小提琴 / DotPlot，支持 group.by 与 split.by） */
     geneQuery: 'deg:scrna:geneQuery',
+    /** 第 7 步：CytoTRACE 单数据集分化潜能分析 */
+    cytoTrace: 'deg:scrna:cytoTrace',
+    /** 第 7 步：AUCell 基因集活性评分 */
+    aucell: 'deg:scrna:aucell',
+    aucellInspect: 'deg:scrna:aucellInspect',
+    exportAUCellScores: 'deg:scrna:exportAUCellScores',
+    exportCytoTraceScores: 'deg:scrna:exportCytoTraceScores',
     /** 导出单张图（png / pdf）：复制该次 scrna 运行里已生成的图 */
     exportPlot: 'deg:scrna:exportPlot',
     /** 批量导出该次 scrna 运行的全部图（pdf） */
@@ -212,6 +229,19 @@ export const IPC = {
     /** 只读探测表格文件（列名 / 第一列候选 / 角色猜测），给界面填下拉框 */
     inspectSource: 'deg:viz:inspectSource'
   },
+  metabolomics: {
+    inspectWorkbook: 'deg:metabolomics:inspectWorkbook',
+    /** 只读表头：某一工作表的样本列名（差异分析要先知道有哪些组） */
+    matrixSamples: 'deg:metabolomics:matrixSamples',
+    runQcPca: 'deg:metabolomics:runQcPca',
+    runDifferential: 'deg:metabolomics:runDifferential',
+    /** 通路图：内置清单 / 绘制（pathview） */
+    listPathways: 'deg:metabolomics:listPathways',
+    runPathway: 'deg:metabolomics:runPathway',
+    /** 通路图输入：从最近一次差异结果取候选 */
+    pathwayGeneCandidates: 'deg:metabolomics:pathwayGeneCandidates',
+    pathwayMetaboliteCandidates: 'deg:metabolomics:pathwayMetaboliteCandidates'
+  },
   plot: {
     compute: 'deg:plot:compute',
     export: 'deg:plot:export',
@@ -228,11 +258,15 @@ export const IPC = {
     preview: 'deg:plot:preview',
     /** 热图预览 / 导出（pheatmap） */
     previewHeatmap: 'deg:plot:previewHeatmap',
-    exportHeatmap: 'deg:plot:exportHeatmap'
+    exportHeatmap: 'deg:plot:exportHeatmap',
+    sampleQc: 'deg:plot:sampleQc'
   },
   export: {
     table: 'deg:export:table',
-    log: 'deg:export:log'
+    log: 'deg:export:log',
+    methodText: 'deg:export:methodText',
+    /** 论文 Methods 导出为 .docx（项目级方法汇总页用） */
+    methodDocx: 'deg:export:methodDocx'
   },
   event: {
     analysisProgress: 'deg:event:analysisProgress',
@@ -254,6 +288,7 @@ export type IpcChannel =
   | (typeof IPC.wgcna)[keyof typeof IPC.wgcna]
   | (typeof IPC.scrna)[keyof typeof IPC.scrna]
   | (typeof IPC.timeseries)[keyof typeof IPC.timeseries]
+  | (typeof IPC.metabolomics)[keyof typeof IPC.metabolomics]
   | (typeof IPC.plot)[keyof typeof IPC.plot]
   | (typeof IPC.export)[keyof typeof IPC.export]
 
@@ -273,9 +308,11 @@ export const ALL_IPC_CHANNELS: readonly string[] = [
   ...Object.values(IPC.scrna),
   ...Object.values(IPC.timeseries),
   ...Object.values(IPC.viz),
+  ...Object.values(IPC.metabolomics),
   ...Object.values(IPC.plot),
   ...Object.values(IPC.export)
 ]
 
 /** 事件通道白名单（preload 只允许订阅这些） */
 export const ALL_IPC_EVENT_CHANNELS: readonly string[] = Object.values(IPC.event)
+

@@ -10,8 +10,11 @@
 import { z } from 'zod'
 import { IPC } from '@shared/ipc'
 import type { ScrnaImportRequest } from '@shared/types/scrna'
+import type { ScrnaCytoTraceRequest } from '@shared/types/scrna'
+import type { ScrnaAUCellRequest } from '@shared/types/scrna-aucell'
 import { ScrnaService } from '../scrna/ScrnaService'
 import { defineHandler, type AppContext } from './registerHandlers'
+import { summarizeValue, withInstantRun } from '../project/InstantRunRecorder'
 
 const scanSchema = z.object({
   rootDir: z.string().min(1)
@@ -80,6 +83,19 @@ const markersSchema = z.object({
   logfcThreshold: z.number().min(0).max(10),
   adjPvalFilter: z.number().gt(0).max(1)
 })
+
+const cytoTraceSchema = z.object({ scrnaId: z.string().min(1), enableFast: z.boolean(), subsampleSize: z.number().int().min(1000).max(5000), clusterSamplePercent: z.number().min(1).max(100).default(10) })
+const aucellInputSchema = z.object({ objectPath: z.string().min(1), gmtPath: z.string().min(1) })
+const aucellSchema = aucellInputSchema.extend({
+  geneSet: z.string().min(1).max(200), assay: z.string().min(1).max(64), layer: z.enum(['data', 'counts']),
+  reduction: z.string().min(1).max(64), labelColumn: z.string().max(128), pointSize: z.number().min(0.05).max(5)
+})
+const exportAUCellScoresSchema = z.object({ scoresCsvPath: z.string().min(1), outPath: z.string().min(1) })
+const exportCytoTraceScoresSchema = z.object({
+  scrnaId: z.string().min(1),
+  outPath: z.string().min(1)
+})
+
 
 const inspectSchema = z.object({
   path: z.string().min(1),
@@ -208,7 +224,9 @@ export function registerScrnaHandlers(ctx: AppContext): void {
     serviceOf(ctx).exportObject(req.scrnaId, req.outPath, req.file)
   )
 
-  defineHandler(ctx, IPC.scrna.qc, qcSchema, (req) => serviceOf(ctx).qc(req))
+  defineHandler(ctx, IPC.scrna.qc, qcSchema, async (req) =>
+    (await withInstantRun(ctx.projectService, { moduleId: 'scrna', analysisId: 'step2-qc', params: { ...req } }, () => serviceOf(ctx).qc(req), summarizeValue)).value
+  )
 
   defineHandler(ctx, IPC.scrna.filter, qcSchema, (req) => serviceOf(ctx).filter(req))
 
@@ -218,9 +236,14 @@ export function registerScrnaHandlers(ctx: AppContext): void {
 
   defineHandler(ctx, IPC.scrna.prep, prepSchema, (req) => serviceOf(ctx).prep(req))
 
-  defineHandler(ctx, IPC.scrna.embed, embedSchema, (req) => serviceOf(ctx).embed(req))
+  defineHandler(ctx, IPC.scrna.embed, embedSchema, async (req) =>
+    (await withInstantRun(ctx.projectService, // embed = 第 4 步的聚类 + 降维（resolution/dims 都在这里），命名按流水线步骤记
+        { moduleId: 'scrna', analysisId: 'step4-embed', params: { ...req } }, () => serviceOf(ctx).embed(req), summarizeValue)).value
+  )
 
-  defineHandler(ctx, IPC.scrna.markers, markersSchema, (req) => serviceOf(ctx).markers(req))
+  defineHandler(ctx, IPC.scrna.markers, markersSchema, async (req) =>
+    (await withInstantRun(ctx.projectService, { moduleId: 'scrna', analysisId: 'step5-markers', params: { ...req } }, () => serviceOf(ctx).markers(req), summarizeValue)).value
+  )
 
   defineHandler(ctx, IPC.scrna.exportMarkers, exportMarkersSchema, (req) =>
     serviceOf(ctx).exportMarkers(req)
@@ -242,7 +265,9 @@ export function registerScrnaHandlers(ctx: AppContext): void {
     serviceOf(ctx).annotatePreview(req)
   )
 
-  defineHandler(ctx, IPC.scrna.annotate, annotateSchema, (req) => serviceOf(ctx).annotate(req))
+  defineHandler(ctx, IPC.scrna.annotate, annotateSchema, async (req) =>
+    (await withInstantRun(ctx.projectService, { moduleId: 'scrna', analysisId: 'step6-annotate', params: { ...req } }, () => serviceOf(ctx).annotate(req), summarizeValue)).value
+  )
 
   defineHandler(ctx, IPC.scrna.exportTemplate, exportTemplateSchema, (req) =>
     serviceOf(ctx).exportTemplate(req)
@@ -260,6 +285,40 @@ export function registerScrnaHandlers(ctx: AppContext): void {
     serviceOf(ctx).geneQuery({ ...req, splitBy: req.splitBy ?? '' })
   )
 
+  defineHandler(ctx, IPC.scrna.cytoTrace, cytoTraceSchema, async (req) =>
+    (
+      await withInstantRun(
+        ctx.projectService,
+        { moduleId: 'scrna', analysisId: 'step7-cytotrace', params: { ...req } },
+        () => serviceOf(ctx).cytoTrace(req as ScrnaCytoTraceRequest),
+        summarizeValue
+      )
+    ).value
+  )
+
+  defineHandler(ctx, IPC.scrna.exportCytoTraceScores, exportCytoTraceScoresSchema, (req) =>
+    serviceOf(ctx).exportCytoTraceScores(req)
+  )
+
+  defineHandler(ctx, IPC.scrna.aucellInspect, aucellInputSchema, (req) =>
+    serviceOf(ctx).inspectAucellInput(req)
+  )
+
+  defineHandler(ctx, IPC.scrna.aucell, aucellSchema, async (req) =>
+    (
+      await withInstantRun(
+        ctx.projectService,
+        { moduleId: 'scrna', analysisId: 'step7-aucell', params: { ...req } },
+        () => serviceOf(ctx).aucell(req as ScrnaAUCellRequest),
+        summarizeValue
+      )
+    ).value
+  )
+
+  defineHandler(ctx, IPC.scrna.exportAUCellScores, exportAUCellScoresSchema, (req) =>
+    serviceOf(ctx).exportAUCellScores(req)
+  )
+
   defineHandler(ctx, IPC.scrna.exportPlot, exportPlotSchema, (req) =>
     serviceOf(ctx).exportPlot(req)
   )
@@ -268,3 +327,4 @@ export function registerScrnaHandlers(ctx: AppContext): void {
     serviceOf(ctx).exportAllPlots(req)
   )
 }
+

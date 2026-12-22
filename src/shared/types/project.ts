@@ -69,6 +69,36 @@ export interface EnrichSnapshot {
   rLogPath: string
 }
 
+/**
+ * 即时分析（单细胞流水线 / 代谢组 / 时序 / 通路图）的一次运行记录。
+ *
+ * ## 为什么单独一个数组
+ *
+ * 转录组 DE 与富集有 `analyses` / `enrichRuns`，因为它们的结果能回访（有 runId 路径）。
+ * 单细胞、代谢组这些是**即时分析**：跑完就把结果直接返回界面，不产生可回访的结果页。
+ * 但论文 Methods 需要它们 —— 所以只记「参数 + 摘要 + 成败」，
+ * **不存大对象**（rds 之类只留 id 引用）。
+ *
+ * ★ 失败的也记：用途是追溯"跑过什么"，失败记录同样是证据；
+ *   方法页默认只纳入 `status === 'succeeded'`。
+ */
+export interface InstantRun {
+  runId: string
+  moduleId: string
+  /** 步骤或分析：'step4' / 'qc-pca' / 'differential' / 'sam' / 'pathway' */
+  analysisId: string
+  /** ★ 只存参数本身（数值/字符串/短数组），不存文件内容或大对象 */
+  params: Record<string, unknown>
+  /** 描述性摘要（细胞数、簇数、代谢物数…） */
+  summary?: Record<string, unknown>
+  status: 'succeeded' | 'failed'
+  startedAt: string
+  finishedAt: string
+  appVersion: string
+  /** 失败时的错误码（如 E_RT_PKG_MISSING），便于追溯 */
+  errorCode?: string
+}
+
 /** project.json 的完整结构（schemaVersion 用于迁移） */
 export interface ProjectMeta {
   schemaVersion: 1
@@ -88,6 +118,8 @@ export interface ProjectMeta {
   analyses: AnalysisSnapshot[]
   activeAnalysisId?: string
   enrichRuns: EnrichSnapshot[]
+  /** 即时分析记录（单细胞 / 代谢组 / 时序 / 通路图）；旧项目可能没有这个字段 */
+  instantRuns?: InstantRun[]
   /** ★ 图表参数快照，重开还原 */
   plots: Partial<Record<PlotType, PlotConfig>>
   lastRun?: {

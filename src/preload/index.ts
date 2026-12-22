@@ -64,6 +64,7 @@ import type {
 import type {
   ScrnaAnnotatePreviewRequest,
   ScrnaAnnotateRequest,
+  ScrnaCytoTraceRequest,
   ScrnaCustomPlotsRequest,
   ScrnaGeneQueryRequest,
   ScrnaEmbedRequest,
@@ -82,17 +83,23 @@ import type {
   ScrnaQcRequest,
   ScrnaScanRequest
 } from '../shared/types/scrna'
+import type { ScrnaAUCellRequest } from '../shared/types/scrna-aucell'
 import type {
   EnrichExportTableRequest,
   EnrichPlotRequest,
   HeatmapExportRequest,
   HeatmapPreviewRequest,
-  PlotPreviewRequest
+  PlotPreviewRequest,
+  SampleQcPlotRequest
 } from '../shared/types/ipc-contract'
-import type { RRuntimeInfo } from '../shared/types/runtime'
+import type { RPackageCheckRequest, RRuntimeInfo } from '../shared/types/runtime'
 import type { AppSettings } from '../shared/types/runtime'
 import type { DuplicateStrategy } from '../shared/types/dataset'
 import type { ProjectCreateRequest, ProjectMeta } from '../shared/types/project'
+import type { SampleQcRequest } from '../shared/types/sampleQc'
+import type { MetabolomicsQcPcaRequest } from '../shared/types/metabolomics'
+import type { MetabolomicsDifferentialRequest } from '../shared/types/metabolomics'
+import type { PathwayRequest } from '../shared/types/pathway'
 
 /**
  * 通用事件订阅。
@@ -112,13 +119,15 @@ const bridge: DegBridge = {
   runtime: {
     probe: (req?: RuntimeProbeRequest) => ipcRenderer.invoke(IPC.runtime.probe, req),
     diagnostics: () => ipcRenderer.invoke(IPC.runtime.diagnostics),
-    validatePath: (req: { path: string }) => ipcRenderer.invoke(IPC.runtime.validatePath, req)
+    validatePath: (req: { path: string }) => ipcRenderer.invoke(IPC.runtime.validatePath, req),
+    checkPackages: (req: RPackageCheckRequest) => ipcRenderer.invoke(IPC.runtime.checkPackages, req)
   },
   system: {
     pickFile: (req: PickFileRequest) => ipcRenderer.invoke(IPC.system.pickFile, req),
     pickDir: () => ipcRenderer.invoke(IPC.system.pickDir),
     saveFile: (req: SaveFileRequest) => ipcRenderer.invoke(IPC.system.saveFile, req),
     revealPath: (req: { path: string }) => ipcRenderer.invoke(IPC.system.revealPath, req),
+    readTextFile: (req: { path: string }) => ipcRenderer.invoke(IPC.system.readTextFile, req),
     openExternal: (req: { url: string }) => ipcRenderer.invoke(IPC.system.openExternal, req),
     appInfo: () => ipcRenderer.invoke(IPC.system.appInfo),
     plotTheme: () => ipcRenderer.invoke(IPC.system.plotTheme),
@@ -141,6 +150,9 @@ const bridge: DegBridge = {
       ipcRenderer.invoke(IPC.data.setGeneIdColumn, req),
     aggregateDuplicates: (req: { strategy: DuplicateStrategy }) =>
       ipcRenderer.invoke(IPC.data.aggregateDuplicates, req),
+    sampleQc: (req?: SampleQcRequest) => ipcRenderer.invoke(IPC.data.sampleQc, req ?? {}),
+    exportSampleQc: (req: { qcId: string; outPath: string }) =>
+      ipcRenderer.invoke(IPC.data.exportSampleQc, req),
     resolveGeneIds: (req: ResolveGeneIdsRequest) =>
       ipcRenderer.invoke(IPC.data.resolveGeneIds, req),
     inspectDETable: (req: DETableInspectRequest) =>
@@ -202,6 +214,12 @@ const bridge: DegBridge = {
       ipcRenderer.invoke(IPC.scrna.singleRPreview, req),
     customPlots: (req: ScrnaCustomPlotsRequest) => ipcRenderer.invoke(IPC.scrna.customPlots, req),
     geneQuery: (req: ScrnaGeneQueryRequest) => ipcRenderer.invoke(IPC.scrna.geneQuery, req),
+    cytoTrace: (req: ScrnaCytoTraceRequest) => ipcRenderer.invoke(IPC.scrna.cytoTrace, req),
+    aucell: (req: ScrnaAUCellRequest) => ipcRenderer.invoke(IPC.scrna.aucell, req),
+    aucellInspect: (req: { objectPath: string; gmtPath: string }) => ipcRenderer.invoke(IPC.scrna.aucellInspect, req),
+    exportAUCellScores: (req: { scoresCsvPath: string; outPath: string }) => ipcRenderer.invoke(IPC.scrna.exportAUCellScores, req),
+    exportCytoTraceScores: (req: { scrnaId: string; outPath: string }) =>
+      ipcRenderer.invoke(IPC.scrna.exportCytoTraceScores, req),
     exportPlot: (req: { scrnaId: string; file: string; format: 'png' | 'pdf'; outPath: string }) =>
       ipcRenderer.invoke(IPC.scrna.exportPlot, req),
     exportAllPlots: (req: { scrnaId: string; outDir: string; files?: string[] }) =>
@@ -224,6 +242,17 @@ const bridge: DegBridge = {
     render: (req: VizRenderRequest) => ipcRenderer.invoke(IPC.viz.render, req),
     inspectSource: (req: VizInspectRequest) => ipcRenderer.invoke(IPC.viz.inspectSource, req)
   },
+  metabolomics: {
+    matrixSamples: (req: { filePath: string; sheet: string }) =>
+      ipcRenderer.invoke(IPC.metabolomics.matrixSamples, req),
+    listPathways: () => ipcRenderer.invoke(IPC.metabolomics.listPathways),
+    runPathway: (req: PathwayRequest) => ipcRenderer.invoke(IPC.metabolomics.runPathway, req),
+    pathwayGeneCandidates: () => ipcRenderer.invoke(IPC.metabolomics.pathwayGeneCandidates),
+    pathwayMetaboliteCandidates: () => ipcRenderer.invoke(IPC.metabolomics.pathwayMetaboliteCandidates),
+    inspectWorkbook: (req: { filePath: string }) => ipcRenderer.invoke(IPC.metabolomics.inspectWorkbook, req),
+    runQcPca: (req: MetabolomicsQcPcaRequest) => ipcRenderer.invoke(IPC.metabolomics.runQcPca, req)
+    ,runDifferential: (req: MetabolomicsDifferentialRequest) => ipcRenderer.invoke(IPC.metabolomics.runDifferential, req)
+  },
   plot: {
     compute: (req: PlotComputeRequest) => ipcRenderer.invoke(IPC.plot.compute, req),
     export: (req: PlotExportRequest) => ipcRenderer.invoke(IPC.plot.export, req),
@@ -231,12 +260,15 @@ const bridge: DegBridge = {
     previewHeatmap: (req: HeatmapPreviewRequest) =>
       ipcRenderer.invoke(IPC.plot.previewHeatmap, req),
     exportHeatmap: (req: HeatmapExportRequest) => ipcRenderer.invoke(IPC.plot.exportHeatmap, req),
+    sampleQc: (req: SampleQcPlotRequest) => ipcRenderer.invoke(IPC.plot.sampleQc, req),
     exportAll: (req: PlotExportAllRequest) => ipcRenderer.invoke(IPC.plot.exportAll, req),
     saveImage: (req: SaveImageRequest) => ipcRenderer.invoke(IPC.plot.saveImage, req)
   },
   export: {
     table: (req: ExportTableRequest) => ipcRenderer.invoke(IPC.export.table, req),
-    log: (req: ExportLogRequest) => ipcRenderer.invoke(IPC.export.log, req)
+    log: (req: ExportLogRequest) => ipcRenderer.invoke(IPC.export.log, req),
+    methodText: (req: { outPath: string; text: string }) => ipcRenderer.invoke(IPC.export.methodText, req),
+    methodDocx: (req: { outPath: string; text: string }) => ipcRenderer.invoke(IPC.export.methodDocx, req)
   },
   events: {
     onAnalysisProgress: (cb: (p: AnalysisProgressEvent) => void) =>
@@ -251,3 +283,4 @@ const bridge: DegBridge = {
 }
 
 contextBridge.exposeInMainWorld('deg', bridge)
+

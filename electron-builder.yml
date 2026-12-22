@@ -91,6 +91,18 @@ extraResources:
     filter:
       - '**/*'
       - '!**/_source/**'
+  # 通路图内置缓存（hsa 19 张 + osa 17 张，约 8 MB）—— Pathview 栏目离线可用的前提
+  # 缺了它只能联网从 KEGG 下载，断网时整个栏目不可用（E_PATHWAY_OFFLINE）
+  - from: resources/pathview-cache
+    to: pathview-cache
+  # 通路图 ID 映射表：KEGG 化合物名 → C 号（约 1 MB）
+  # 缺了 compound 名称输入一定映射失败，Pathview 只能吃 C 号
+  - from: resources/pathview
+    to: pathview
+  # 代谢物-通路库（19,831 条，约 918 KB）—— 代谢组 KEGG 富集的前提
+  # 缺了代谢组差异分析里 KEGG 页签永远显示「已跳过」
+  - from: resources/pathway
+    to: pathway
   - from: resources/plotTheme.json
     to: plotTheme.json
   - from: resources/r-libs-manifest.json
@@ -134,4 +146,4 @@ nsis:
   runAfterFinish: true
   # 卸载时不删用户项目与设置（那是用户的科研数据，不是缓存）
   deleteAppDataOnUninstall: false
-  artifactName: LabWorm-Setup-${version}.exe
+  artifactName: Firefly-Setup-${version}.${ext}

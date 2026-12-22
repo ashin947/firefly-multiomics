@@ -11,6 +11,7 @@ import Divider from '@mui/material/Divider'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined'
+import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined'
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
 import { NavLink, useLocation } from 'react-router-dom'
 import { APP_NAME, APP_NAME_EN } from '@shared/constants'
@@ -176,6 +177,7 @@ export function Sidebar(): JSX.Element {
 
       <Box sx={{ flex: 1, overflowY: 'auto', py: 0.5 }}>
         <NavItem to={routes.workspace} label="工作台" icon={<DashboardOutlinedIcon />} end />
+        <NavItem to={routes.methods} label="方法汇总" icon={<ArticleOutlinedIcon />} end />
 
         <Typography
           variant="body2"

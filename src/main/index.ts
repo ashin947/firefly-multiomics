@@ -42,9 +42,18 @@ if (!gotTheLock) {
 }
 
 async function bootstrap(): Promise<void> {
-  // Windows 上设置 AppUserModelId，任务栏图标与通知才能正确归属
+  /*
+   * Windows 上设置 AppUserModelId，任务栏图标与通知才能正确归属。
+   *
+   * ★ 开发期必须与装机版用**不同**的 AUMID（2026-12-01 踩到）：
+   *   装机版会往开始菜单写一个带 AUMID 的快捷方式。开发版如果沿用同一个 AUMID，
+   *   Windows 任务栏会优先显示**那个快捷方式**的图标，窗口自己设的 `icon` 被忽略 ——
+   *   改了图标、重启了、任务栏还是旧图标，查半天查不到原因。
+   *   加 `.dev` 后缀后，开发版没有对应快捷方式，任务栏就老老实实用窗口图标。
+   *   代价是开发版与装机版在任务栏分开分组 —— 这本来也是想要的行为。
+   */
   if (process.platform === 'win32') {
-    app.setAppUserModelId(APP_ID)
+    app.setAppUserModelId(app.isPackaged ? APP_ID : `${APP_ID}.dev`)
   }
 
   await app.whenReady()

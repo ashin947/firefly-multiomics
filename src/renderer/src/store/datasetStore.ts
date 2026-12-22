@@ -196,12 +196,33 @@ export const useDatasetStore = create<DatasetStoreState>((set, get) => ({
 
   hydrateFromProject(summary: DatasetSummary | null): void {
     if (!summary) return
+    /**
+     * ★ 同时恢复 groups：打开项目后「分组」也是项目里已有的数据，
+     *   只恢复 summary 会让 datasetStore.groups 一直是 null。
+     *   后果：分析配置页一旦只认 store 里的分组（或导错过一次分组表），
+     *   对比组下拉框就是空的，而界面上没有任何提示（2026-11-30 实测）。
+     *   这里用的 preview 是空壳 —— 向导要预览时会重新调 IPC 读取，
+     *   不需要在这里塞真实表头。
+     */
+    const projectGroups = summary.groups ?? {}
+    const hasGroups = Object.keys(projectGroups).length > 0
     set({
       summary,
       issues: summary.issues,
       dataType: summary.sampleCount > 0 ? get().dataType : 'counts',
       geneIdColumn: summary.geneIdColumn,
-      requiresChoice: false
+      requiresChoice: false,
+      ...(hasGroups
+        ? {
+            groups: {
+              groups: projectGroups,
+              issues: [],
+              preview: { columns: [], rows: [] },
+              sampleColumn: summary.sampleColumn,
+              groupColumn: summary.groupColumn
+            }
+          }
+        : {})
     })
   },
 

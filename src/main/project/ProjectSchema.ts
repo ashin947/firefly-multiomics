@@ -260,6 +260,25 @@ export const projectMetaSchema = z.object({
   analyses: z.array(analysisSnapshotSchema),
   activeAnalysisId: z.string().optional(),
   enrichRuns: z.array(enrichSnapshotSchema),
+  /*
+   * 即时分析记录。字段刻意宽松（params/summary 是 Record）：
+   * 各模块的参数结构不同，为每个模块单独定 schema 只会让「加一个模块就要改 schema」。
+   * 这里只保证「有 runId、有状态、有时间」这些追溯必需的东西。
+   */
+  instantRuns: z.array(
+    z.object({
+      runId: z.string().min(1),
+      moduleId: z.string().min(1),
+      analysisId: z.string().min(1),
+      params: z.record(z.unknown()),
+      summary: z.record(z.unknown()).optional(),
+      status: z.enum(['succeeded', 'failed']),
+      startedAt: z.string().min(1),
+      finishedAt: z.string().min(1),
+      appVersion: z.string(),
+      errorCode: z.string().optional()
+    })
+  ),
   plots: z.record(plotConfigSchema),
   lastRun: z
     .object({
@@ -327,6 +346,8 @@ export class ProjectSchema {
     // 结构性默认值（旧项目可能没有这些字段）
     if (!Array.isArray(obj.analyses)) obj.analyses = []
     if (!Array.isArray(obj.enrichRuns)) obj.enrichRuns = []
+    // 即时分析记录：旧项目没有这个字段，补空数组而不是让 schema 校验失败
+    if (!Array.isArray(obj.instantRuns)) obj.instantRuns = []
     if (typeof obj.plots !== 'object' || obj.plots === null || Array.isArray(obj.plots)) {
       obj.plots = {}
     }

@@ -26,6 +26,9 @@ import { IPC, type IpcEventChannel } from '@shared/ipc'
 import type { ProgressMessage } from '@shared/protocol'
 import type {
   ScrnaAnnotateMerged,
+  ScrnaCytoTraceRequest,
+  ScrnaCytoTraceResult,
+  ScrnaCytoTraceExportResult,
   ScrnaAnnotatePreviewRequest,
   ScrnaAnnotatePreviewResult,
   ScrnaAnnotateRequest,
@@ -76,6 +79,7 @@ import type {
   ScrnaScanResult,
   ScrnaScanSample
 } from '@shared/types/scrna'
+import type { ScrnaAUCellRequest, ScrnaAUCellResult } from '@shared/types/scrna-aucell'
 import { logger } from '../logger'
 import type { LogMsg, RRunner, RunRResult } from '../process/RProcessRunner'
 import { countCsvDataRows, parseCsv, writeXlsx } from '../util/csv'
@@ -106,6 +110,8 @@ const MARKERS_TIMEOUT_MS = 60 * 60 * 1000
  * 两者共用一个上限，取宽的那个。
  */
 const ANNOTATE_TIMEOUT_MS = 30 * 60 * 1000
+const CYTOTRACE_TIMEOUT_MS = 60 * 60 * 1000
+const AUCELL_TIMEOUT_MS = 60 * 60 * 1000
 const SCRNA_PACKAGES = ['Seurat', 'Matrix']
 /**
  * 第 3 步要 harmony 做批次校正。
@@ -1432,6 +1438,151 @@ export class ScrnaService {
     }
   }
 
+  /** 第 7 步：CytoTRACE 单数据集分化潜能评分。结果与输入对象分开保存。 */
+  async cytoTrace(input: ScrnaCytoTraceRequest): Promise<ScrnaCytoTraceResult> {
+    const root = this.requireRoot()
+    const runDir = path.join(root, 'results', 'scrna', input.scrnaId)
+    const objectFile = ['obj_step6.rds', 'obj_step5.rds'].find((f) => fs.existsSync(path.join(runDir, f)))
+    if (!objectFile) {
+      throw toAppError('E_RESULT_INVALID', {
+        message: '找不到第 5/6 步对象（obj_step5.rds / obj_step6.rds）。',
+        suggestion: '请先完成聚类与 Marker，或从已有的第 5 步对象导入。'
+      })
+    }
+
+    const result = await this.deps.runner.run({
+      runId: input.scrnaId,
+      scriptRelPath: 'scrna/run_scrna_cytotrace.R',
+      config: {
+        runId: input.scrnaId,
+        runDir,
+        projectRoot: root,
+        params: { objectFile, enableFast: input.enableFast, subsampleSize: input.subsampleSize, clusterSamplePercent: input.clusterSamplePercent ?? 10, skipFonts: true }
+      },
+      runDir,
+      timeoutMs: CYTOTRACE_TIMEOUT_MS,
+      requiredPackages: [...SCRNA_PACKAGES, 'CytoTRACE'],
+      onProgress: (p) => this.emitProgress(input.scrnaId, p),
+      onLog: (l) => this.emitLog(input.scrnaId, l)
+    })
+    this.ensureOk(result, 'CytoTRACE 分析')
+
+    const summary = (result.summary ?? {}) as Record<string, unknown>
+    const plots = toArray<Record<string, unknown>>(summary.plots).map((row): ScrnaPlotImage => ({
+      id: String(row.id ?? ''), caption: String(row.caption ?? ''), file: String(row.file ?? ''),
+      dataUrl: readPlotDataUrl(runDir, String(row.file ?? ''))
+    }))
+    return {
+      scrnaId: input.scrnaId,
+      nCells: num(summary.nCells), nGenes: num(summary.nGenes),
+      totalCells: num(summary.totalCells, num(summary.nCells)),
+      clusterSamplePercent: num(summary.clusterSamplePercent, input.clusterSamplePercent ?? 10),
+      nClusters: num(summary.nClusters), nSamples: num(summary.nSamples),
+      enableFast: summary.enableFast === true,
+      subsampleSize: num(summary.subsampleSize, input.subsampleSize),
+      scoreSummary: (summary.scoreSummary ?? { min: 0, median: 0, mean: 0, max: 0 }) as ScrnaCytoTraceResult['scoreSummary'],
+      perCluster: toArray<Record<string, unknown>>(summary.perCluster).map((r) => ({
+        cluster: String(r.cluster ?? ''), cells: num(r.cells), median: num(r.median), mean: num(r.mean)
+      })),
+      perCelltype: toArray<Record<string, unknown>>(summary.perCelltype).map((r) => ({
+        celltype: String(r.celltype ?? ''), cells: num(r.cells), median: num(r.median), mean: num(r.mean)
+      })),
+      plots, scoreCsvPath: path.join(runDir, 'cytotrace_scores.csv'),
+      durationMs: num(summary.durationMs, result.durationMs)
+    }
+  }
+
+  exportCytoTraceScores(input: { scrnaId: string; outPath: string }): ScrnaCytoTraceExportResult {
+    const root = this.requireRoot()
+    const runDir = path.join(root, 'results', 'scrna', input.scrnaId)
+    const src = path.join(runDir, 'cytotrace_scores.csv')
+    if (!fs.existsSync(src)) {
+      throw toAppError('E_RESULT_INVALID', {
+        message: '找不到 cytotrace_scores.csv。',
+        suggestion: '请先运行 CytoTRACE 分析。'
+      })
+    }
+    fs.mkdirSync(path.dirname(input.outPath), { recursive: true })
+    fs.copyFileSync(src, input.outPath)
+    return { outPath: input.outPath, bytes: fs.statSync(input.outPath).size }
+  }
+
+  async aucell(input: ScrnaAUCellRequest): Promise<ScrnaAUCellResult> {
+    const root = this.requireRoot()
+    const runDir = path.join(root, 'results', 'scrna', `aucell-${Date.now().toString(36)}`)
+    fs.mkdirSync(runDir, { recursive: true })
+    const runId = path.basename(runDir)
+    const run = await this.deps.runner.run({
+      runId,
+      scriptRelPath: 'scrna/run_scrna_aucell.R',
+      runDir,
+      config: { runId, runDir, projectRoot: root, params: { ...input, skipFonts: true } },
+      timeoutMs: AUCELL_TIMEOUT_MS,
+      requiredPackages: ['SeuratObject', 'AUCell', 'GSEABase', 'ggplot2', 'ggrepel', 'data.table'],
+      onProgress: (p) => this.emitProgress(runId, p),
+      onLog: (l) => this.emitLog(runId, l)
+    })
+    this.ensureOk(run, 'AUCell 分析')
+    const summary = (run.summary ?? {}) as Record<string, unknown>
+    const plots = toArray<Record<string, unknown>>(summary.plots).map((plot) => ({
+      id: String(plot.id ?? ''),
+      caption: String(plot.caption ?? ''),
+      file: String(plot.file ?? ''),
+      dataUrl: readPlotDataUrl(runDir, String(plot.file ?? ''))
+    }))
+    return {
+      geneSet: String(summary.geneSet ?? input.geneSet),
+      geneSetNames: toArray<string>(summary.geneSetNames).map(String),
+      assay: String(summary.assay ?? input.assay),
+      layer: String(summary.layer ?? input.layer),
+      reduction: String(summary.reduction ?? input.reduction),
+      labelColumn: String(summary.labelColumn ?? input.labelColumn),
+      nCells: num(summary.nCells),
+      nGenes: num(summary.nGenes),
+      nSetGenes: num(summary.nSetGenes),
+      nMatchedGenes: num(summary.nMatchedGenes),
+      aucMaxRank: num(summary.aucMaxRank),
+      scoreMin: num(summary.scoreMin),
+      scoreMedian: num(summary.scoreMedian),
+      scoreMean: num(summary.scoreMean),
+      scoreMax: num(summary.scoreMax),
+      groupSummary: toArray<Record<string, unknown>>(summary.groupSummary).map((row) => ({ group: String(row.group ?? ''), cells: num(row.cells), mean: num(row.mean), se: num(row.se) })),
+      plots,
+      scoresCsvPath: path.join(runDir, 'aucell_scores.csv'),
+      durationMs: num(summary.durationMs, run.durationMs)
+    }
+  }
+
+  exportAUCellScores(input: { scoresCsvPath: string; outPath: string }): { outPath: string; bytes: number } {
+    const source = path.resolve(input.scoresCsvPath)
+    const allowedRoot = path.resolve(this.requireRoot(), 'results', 'scrna') + path.sep
+    if (!source.toLowerCase().startsWith(allowedRoot.toLowerCase()) || !fs.existsSync(source)) {
+      throw toAppError('E_RESULT_INVALID', { message: '找不到 AUCell 分数文件。', suggestion: '请先运行 AUCell 分析。' })
+    }
+    fs.mkdirSync(path.dirname(input.outPath), { recursive: true })
+    fs.copyFileSync(source, input.outPath)
+    return { outPath: input.outPath, bytes: fs.statSync(input.outPath).size }
+  }
+  async inspectAucellInput(input: { objectPath: string; gmtPath: string }): Promise<Record<string, unknown>> {
+
+    const root = this.requireRoot()
+    const runDir = path.join(root, 'results', 'scrna', `aucell-inspect-${Date.now().toString(36)}`)
+    fs.mkdirSync(runDir, { recursive: true })
+    const runId = path.basename(runDir)
+    const run = await this.deps.runner.run({
+      runId,
+      scriptRelPath: 'scrna/run_scrna_aucell.R',
+      runDir,
+      config: { runId, runDir, projectRoot: root, params: { ...input, inspectOnly: true, skipFonts: true } },
+      timeoutMs: 5 * 60 * 1000,
+      requiredPackages: ['SeuratObject', 'GSEABase'],
+      onProgress: () => undefined,
+      onLog: () => undefined
+    })
+    this.ensureOk(run, 'AUCell 输入检查')
+    return (run.summary ?? {}) as Record<string, unknown>
+  }
+
   private requireRoot(): string {
     const root = this.deps.projectStore.getRoot()
     if (!root) {
@@ -1443,13 +1594,6 @@ export class ScrnaService {
     return root
   }
 
-  /**
-   * 导出单张图（png / pdf）。
-   *
-   * 单细胞的图是按步骤分批生成的：用户很可能只跑了第 2 步就去点第 4 步的导出。
-   * 所以这里对「图不存在」和「没有 PDF 版本（旧版本跑的）」分别给明确提示，
-   * 而不是复制出一个 0 字节文件。
-   */
   exportPlot(input: { scrnaId: string; file: string; format: 'png' | 'pdf'; outPath: string }) {
     const root = this.requireRoot()
     return copyFigure({
@@ -1492,3 +1636,4 @@ export class ScrnaService {
     this.deps.emit(IPC.event.analysisLog, { runId, ts: l.ts, level: l.level, line: l.line })
   }
 }
+

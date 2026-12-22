@@ -628,8 +628,44 @@ export interface ScrnaExportTemplateRequest {
 }
 
 /* ------------------------------------------------------------------ *
+ * 第 7 步：CytoTRACE 分化潜能评分
+ * ------------------------------------------------------------------ */
+export interface ScrnaCytoTraceRequest {
+  scrnaId: string
+  /** 使用 CytoTRACE 论文推荐的快速模式，超过 3,000 个细胞时才启用 */
+  enableFast: boolean
+  /** 每次快速模式随机子采样数，1,000–5,000 */
+  subsampleSize: number
+  /** 每个 cluster 分层随机抽取的比例（百分比） */
+  clusterSamplePercent: number
+}
+
+export interface ScrnaCytoTraceResult {
+  scrnaId: string
+  nCells: number
+  totalCells: number
+  clusterSamplePercent: number
+  nGenes: number
+  nClusters: number
+  nSamples: number
+  enableFast: boolean
+  subsampleSize: number
+  scoreSummary: { min: number; median: number; mean: number; max: number }
+  perCluster: { cluster: string; cells: number; median: number; mean: number }[]
+  perCelltype: { celltype: string; cells: number; median: number; mean: number }[]
+  plots: ScrnaPlotImage[]
+  scoreCsvPath: string
+  durationMs: number
+}
+
+/* ------------------------------------------------------------------ *
  * 第 6 步·基因查询（注释之后的三张图）
  * ------------------------------------------------------------------ */
+export interface ScrnaCytoTraceExportResult {
+  outPath: string
+  bytes: number
+}
+
 
 /** 分组依据：细胞类型（注释后）/ 簇（注释前后都能用） */
 export type ScrnaGeneQueryGroupBy = 'celltype' | 'clusters'

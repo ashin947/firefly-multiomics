@@ -28,6 +28,8 @@ import { ResultToolbar, type ExportScope } from '../components/result/ResultTool
 import { DEImportDialog } from '../components/result/DEImportDialog'
 import { PlotExportDialog, type ExportFormat } from '../components/result/PlotExportDialog'
 import { HeatmapPanel } from '../components/result/HeatmapPanel'
+import { SampleQcPanel } from '../components/result/SampleQcPanel'
+import { MethodsPanel } from '../components/result/MethodsPanel'
 import { StatCards } from '../components/result/StatCards'
 import type { DEResultRow } from '@shared/types/analysis'
 import type { ExportSize } from '../components/charts/ChartHost'
@@ -366,6 +368,7 @@ export function ResultPage(): JSX.Element {
       <Box sx={{ mb: 2 }}>
         <StatCards counts={counts} thresholds={thresholds} />
       </Box>
+      {!external && <><MethodsPanel snapshot={snapshot} meta={meta} /><SampleQcPanel /></>}
 
       <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 300px', gap: 2, mb: 2 }}>
         <Card variant="outlined" sx={{ p: 1.5, minWidth: 0 }}>

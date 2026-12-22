@@ -320,7 +320,28 @@
       "purpose": "harmony 运行时依赖：它只在 harmony 的 Suggests 里，装 harmony 时不会被带上，缺了会在 harmony 调用时抛「不存在叫 RhpcBLASctl 这个名字的程辑包」",
       "required": false,
       "source": "CRAN"
+    },
+    {
+      "version": "1.24.0",
+      "source": "Bioconductor",
+      "name": "AUCell",
+      "purpose": "单细胞基因集活性评分",
+      "required": false
+    },
+    {
+      "version": "1.64.0",
+      "source": "Bioconductor",
+      "name": "GSEABase",
+      "purpose": "GMT gene set 文件读取",
+      "required": false
+    },
+    {
+      "name": "CytoTRACE",
+      "version": "0.3.1",
+      "source": "GitHub",
+      "purpose": "单细胞分化潜能评分（第 7 步）。GitHub gunsagargulati/CytoTRACE 纯 R 包，无需编译。",
+      "required": false
     }
   ],
-  "generatedAt": "2026-11-13T16:51:00.477Z"
+  "generatedAt": "2026-11-15T13:10:00.000Z"
 }

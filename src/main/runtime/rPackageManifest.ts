@@ -22,7 +22,16 @@ const packageEntrySchema = z.object({
    * 只有当前项目物种对应的库缺失时才给黄灯提示（见 shared/runtimeStatus.ts）。
    */
   speciesScoped: z.boolean().default(false),
-  source: z.enum(['CRAN', 'Bioconductor', 'bundled']).optional(),
+  /**
+   * ★ 必须包含 `GitHub`：CytoTRACE 只在 GitHub 上（CRAN / Bioconductor 都没有）。
+   *
+   * 2026-11-30 踩过：移植包把 source 写成 'GitHub'，枚举里没有它 →
+   * **整份清单**校验失败 → readManifest() 退回空清单 → 自检只查物种库 →
+   * 35 个必需包全被判「缺失」→ 四个 DE 方法齐刷刷显示不可用。
+   * 故障点在一个字段，症状却是「R 环境坏了」，极难定位。
+   * 以后新增来源只加枚举值，不要让单个字段否掉整份清单。
+   */
+  source: z.enum(['CRAN', 'Bioconductor', 'bundled', 'GitHub']).optional(),
   /** 物种相关包标记所属物种 */
   species: z.enum(['human', 'mouse', 'rat', 'zebrafish', 'arabidopsis', 'yeast']).optional()
 })

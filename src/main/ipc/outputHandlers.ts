@@ -9,6 +9,7 @@
  * 实际写盘逻辑在 `../io/OutputWriter`（纯 node:fs，可被单测直接调用）。
  */
 import { z } from 'zod'
+import fs from 'node:fs'
 import { toAppError } from '@shared/errors'
 import { IPC } from '@shared/ipc'
 import type { AppError } from '@shared/errors'
@@ -19,8 +20,10 @@ import type {
   PlotPreviewRequest
 } from '@shared/types/ipc-contract'
 import { writeImageDataUrl, writeTableCsv } from '../io/OutputWriter'
+import { writeDocx } from '../io/DocxWriter'
 import { HeatmapExporter } from '../plot/HeatmapExporter'
 import { VolcanoExporter } from '../plot/VolcanoExporter'
+import type { SampleQcPlotRequest } from '@shared/types/ipc-contract'
 import { defineHandler, type AppContext } from './registerHandlers'
 
 /* ------------------------------------------------------------------ *
@@ -132,6 +135,27 @@ const exportTableSchema = z.object({
  * ------------------------------------------------------------------ */
 
 export function registerOutputHandlers(ctx: AppContext): void {
+  const qcPlotSchema = z.object({
+    kind: z.enum(['pca', 'correlation']),
+    samples: z.array(z.object({ sample: z.string(), group: z.string() })).min(2).max(500),
+    pca: z.array(z.object({ sample: z.string(), group: z.string(), pc1: z.number(), pc2: z.number() })).min(2).max(500),
+    correlations: z.array(z.array(z.number()).min(2).max(500)).min(2).max(500),
+    varianceExplained: z.tuple([z.number(), z.number()]),
+    widthIn: z.number().positive().max(30), heightIn: z.number().positive().max(30),
+    dpi: z.number().min(72).max(1200), preview: z.boolean(),
+    format: z.enum(['png', 'pdf']).optional(), outPath: z.string().min(1).optional()
+  }).superRefine((value, validation) => {
+    if (value.correlations.some((row) => row.length !== value.samples.length) || value.pca.length !== value.samples.length) validation.addIssue({ code: z.ZodIssueCode.custom, message: 'QC 绘图维度不匹配' })
+    if (!value.preview && !value.outPath) validation.addIssue({ code: z.ZodIssueCode.custom, message: '导出时必须提供保存路径' })
+  })
+  defineHandler(ctx, IPC.plot.sampleQc, qcPlotSchema, (req, app) => app.sampleQcPlotService.render(req as SampleQcPlotRequest))
+  defineHandler(ctx, IPC.export.methodDocx, z.object({ outPath: z.string().min(1), text: z.string().max(400_000) }), async (req) =>
+    writeDocx(req.outPath, req.text)
+  )
+  defineHandler(ctx, IPC.export.methodText, z.object({ outPath: z.string().min(1), text: z.string().max(100_000) }), (req) => {
+    fs.writeFileSync(req.outPath, req.text, 'utf8')
+    return { outPath: req.outPath, bytes: Buffer.byteLength(req.text, 'utf8') }
+  })
   defineHandler(ctx, IPC.plot.saveImage, saveImageSchema, async (req) => {
     try {
       return writeImageDataUrl(req.outPath, req.dataUrl)

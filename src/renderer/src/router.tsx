@@ -43,6 +43,7 @@ import { VennPage } from './pages/VennPage'
 import { ViolinPage } from './pages/ViolinPage'
 import { SurvivalPage } from './pages/SurvivalPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { ProjectMethodsPage } from './pages/ProjectMethodsPage'
 import { WorkspacePage } from './pages/WorkspacePage'
 
 export const router = createHashRouter([
@@ -76,6 +77,8 @@ export const router = createHashRouter([
       { path: 'module/:omicsId/violin', element: <ViolinPage /> },
       { path: 'module/:omicsId/survival', element: <SurvivalPage /> },
 
+      // 项目级论文 Methods 汇总（不依赖 runId，读 project.json 里的运行记录）
+      { path: 'project/methods', element: <ProjectMethodsPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: '*', element: <Navigate to={routes.workspace} replace /> }
     ]
